@@ -6,7 +6,7 @@ const WebSocket = require("ws");
 const SSDP_GROUP = "239.255.255.250";
 const SSDP_PORT = 1900;
 const WEBOS_SERVICE = "urn:lge-com:service:webos-second-screen:1";
-const REGISTER_ID = "astra-register";
+const REGISTER_ID = "prisma-register";
 const LG_CERT_FINGERPRINTS = new Set([
   "E2:BD:64:64:D3:F5:1C:1B:95:B7:69:7D:9D:67:73:C3:3D:94:12:EB:A0:29:9C:56:8C:34:93:7D:3F:E6:8A:A0",
   "11:C5:B1:C5:90:77:50:AB:B9:DA:2A:66:65:CC:CE:2B:B2:88:A5:83:F4:5A:33:39:E7:1F:87:BF:2F:80:85:52"
@@ -373,7 +373,7 @@ class LGTVSession {
     if (!this.connected || this.socket?.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error("A TV não está conectada. Conecte novamente."));
     }
-    const id = `astra-${++this.nextId}`;
+    const id = `prisma-${++this.nextId}`;
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         this.pending.delete(id);

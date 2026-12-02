@@ -1,16 +1,26 @@
-const { app, BrowserWindow, ipcMain, safeStorage, session } = require("electron");
+const { app, BrowserWindow, ipcMain, safeStorage, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { discoverLGTVs, isPrivateIPv4, LGTVSession } = require("./lg-tv");
+const {
+  isBlockedBrowserDownload,
+  isStorePackageUrl,
+  normalizeBrowserApp,
+  validateStoreAppManifest
+} = require("./browser-policy");
 
 const settingsPath = () => path.join(app.getPath("userData"), "settings.json");
+const STORE_CATALOG_URL = "https://hacks318.github.io/astra-site/site/store/catalog.json";
 const discoveredTVs = new Map();
 const tvSessions = new Map();
 let ollamaStartError;
 let ollamaStartup;
 let mainWindow;
 let microphoneConsentGranted = false;
+let windowsAppManager;
+let windowsAppManagerError = "";
 
 ipcMain.handle("microphone:consent", (event) => {
   if (
@@ -41,9 +51,237 @@ function isMainAppFrame(webContents, details) {
 }
 
 function requireMainAppEvent(event) {
-  if (!mainWindow || event.sender !== mainWindow.webContents) {
-    throw new Error("Solicitação de TV não autorizada.");
+  if (
+    !mainWindow ||
+    event.sender !== mainWindow.webContents ||
+    !event.senderFrame?.isMainFrame ||
+    event.senderFrame.url !== mainWindow.webContents.getURL()
+  ) {
+    throw new Error("Solicitação do PRISMA não autorizada.");
   }
+}
+
+function getWindowsAppManager() {
+  if (!windowsAppManager) {
+    throw new Error(windowsAppManagerError || "O gerenciador Windows não está disponível.");
+  }
+  return windowsAppManager;
+}
+
+function isAllowedBrowserUrl(value) {
+  try {
+    return ["http:", "https:"].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function getInstalledBrowserApps(settings = readSettings()) {
+  const savedApps = Array.isArray(settings.browserApps) ? settings.browserApps : [];
+  return savedApps.flatMap((entry) => {
+    if (!entry || typeof entry.id !== "string") return [];
+    try {
+      return [{ id: entry.id, ...normalizeBrowserApp(entry) }];
+    } catch (error) {
+      console.warn(`Ignoring invalid PRISMA web app: ${error.message}`);
+      return [];
+    }
+  });
+}
+
+function getBrowserDownloadsDirectory() {
+  return path.join(app.getPath("userData"), "Prisma", "Downloads");
+}
+
+async function loadAppStoreCatalog() {
+  let response;
+  try {
+    response = await fetch(STORE_CATALOG_URL, { signal: AbortSignal.timeout(15_000) });
+  } catch (error) {
+    throw new Error(`Não foi possível conectar à Loja PRISMA: ${error.message}`);
+  }
+  if (!response.ok) throw new Error(`A Loja PRISMA respondeu ${response.status}.`);
+  if (response.url !== STORE_CATALOG_URL) {
+    throw new Error("O catálogo da Loja PRISMA foi redirecionado para um endereço não permitido.");
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new Error(`O catálogo da Loja PRISMA está inválido: ${error.message}`);
+  }
+  if (!payload || payload.version !== 1 || !Array.isArray(payload.apps)) {
+    throw new Error("O catálogo da Loja PRISMA tem um formato incompatível.");
+  }
+
+  const ids = new Set();
+  const urls = new Set();
+  return payload.apps.map((entry) => {
+    if (!entry || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(String(entry.id || ""))) {
+      throw new Error("O catálogo da Loja PRISMA contém um identificador inválido.");
+    }
+    const app = normalizeBrowserApp(entry);
+    const packageUrl = String(entry.packageUrl || "");
+    if (
+      !isStorePackageUrl(packageUrl) ||
+      path.basename(new URL(packageUrl).pathname) !== `${entry.id}.prismaapp` ||
+      ids.has(entry.id) ||
+      urls.has(app.url)
+    ) {
+      throw new Error(`A entrada "${entry.id}" do catálogo da Loja PRISMA é inválida.`);
+    }
+    ids.add(entry.id);
+    urls.add(app.url);
+    return {
+      id: entry.id,
+      ...app,
+      category: String(entry.category || "Web").slice(0, 40),
+      description: String(entry.description || "").slice(0, 200),
+      packageUrl
+    };
+  });
+}
+
+function getStorePackageEntry(catalog, packageUrl) {
+  if (!isStorePackageUrl(packageUrl)) return null;
+  return catalog.find((entry) => entry.packageUrl === packageUrl) || null;
+}
+
+function saveInstalledBrowserApp(input) {
+  const normalized = normalizeBrowserApp(input);
+  const settings = readSettings();
+  const apps = getInstalledBrowserApps(settings);
+  const existing = apps.find((entry) => entry.url === normalized.url);
+  const installedApp = existing
+    ? { ...existing, name: normalized.name }
+    : { id: randomUUID(), ...normalized };
+  settings.browserApps = existing
+    ? apps.map((entry) => entry.id === existing.id ? installedApp : entry)
+    : [...apps, installedApp];
+  writeSettings(settings);
+  return installedApp;
+}
+
+function parseStoreAppManifest(contents, catalogEntry) {
+  let manifest;
+  try {
+    manifest = JSON.parse(contents.toString("utf8"));
+  } catch (error) {
+    throw new Error(`O pacote do app está inválido: ${error.message}`);
+  }
+  return validateStoreAppManifest(manifest, catalogEntry);
+}
+
+async function readBoundedResponse(response, maxBytes) {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const contents = Buffer.from(await response.arrayBuffer());
+    if (contents.length > maxBytes) throw new Error("O pacote do app excede o tamanho permitido.");
+    return contents;
+  }
+
+  const chunks = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > maxBytes) {
+      await reader.cancel();
+      throw new Error("O pacote do app excede o tamanho permitido.");
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
+
+async function installDownloadedStoreApp(filePath, packageUrl) {
+  const catalog = await loadAppStoreCatalog();
+  const catalogEntry = getStorePackageEntry(catalog, packageUrl);
+  if (!catalogEntry) throw new Error("O pacote baixado não pertence à Loja PRISMA.");
+  const stat = await fs.promises.stat(filePath);
+  if (stat.size > 32 * 1024) throw new Error("O pacote do app excede o tamanho permitido.");
+  const contents = await fs.promises.readFile(filePath);
+  const app = parseStoreAppManifest(contents, catalogEntry);
+  return saveInstalledBrowserApp(app);
+}
+
+async function downloadAndInstallStoreApp(appId) {
+  const catalog = await loadAppStoreCatalog();
+  const catalogEntry = catalog.find((entry) => entry.id === appId);
+  if (!catalogEntry) throw new Error("Este app não está disponível na Loja PRISMA.");
+
+  let response;
+  try {
+    response = await fetch(catalogEntry.packageUrl, { signal: AbortSignal.timeout(15_000) });
+  } catch (error) {
+    throw new Error(`Não foi possível baixar ${catalogEntry.name}: ${error.message}`);
+  }
+  if (!response.ok) throw new Error(`O download de ${catalogEntry.name} respondeu ${response.status}.`);
+  if (response.url !== catalogEntry.packageUrl) {
+    throw new Error("O servidor da Loja PRISMA redirecionou para um endereço não permitido.");
+  }
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (declaredLength > 32 * 1024) throw new Error("O pacote do app excede o tamanho permitido.");
+  const contents = await readBoundedResponse(response, 32 * 1024);
+
+  const app = parseStoreAppManifest(contents, catalogEntry);
+  const downloadsDirectory = getBrowserDownloadsDirectory();
+  await fs.promises.mkdir(downloadsDirectory, { recursive: true });
+  const packagePath = path.join(downloadsDirectory, `${randomUUID()}-${catalogEntry.id}.prismaapp`);
+  await fs.promises.writeFile(packagePath, contents, { flag: "wx" });
+  return saveInstalledBrowserApp(app);
+}
+
+function configurePrismaDownloads(downloadSession) {
+  downloadSession.on("will-download", (_event, item) => {
+    const filename = path.basename(item.getFilename()) || "download";
+    if (isBlockedBrowserDownload(filename)) {
+      item.cancel();
+      mainWindow?.webContents.send("browser:download-blocked", filename);
+      return;
+    }
+
+    const urlChain = item.getURLChain();
+    const storePackageUrl = urlChain.length > 0 && urlChain.every(isStorePackageUrl)
+      ? urlChain[urlChain.length - 1]
+      : null;
+    const downloadsDirectory = getBrowserDownloadsDirectory();
+    const safeFilename = filename
+      .replace(/[<>:"|?*\u0000-\u001f]/g, "_")
+      .replace(/[. ]+$/, "") || "download";
+    const filePath = path.join(downloadsDirectory, `${randomUUID()}-${safeFilename}`);
+    try {
+      fs.mkdirSync(downloadsDirectory, { recursive: true });
+      item.setSavePath(filePath);
+    } catch (error) {
+      item.cancel();
+      mainWindow?.webContents.send("browser:download-error", error.message);
+      console.error(`Could not save browser download "${filename}":`, error.message);
+      return;
+    }
+    item.once("done", (_event, state) => {
+      if (state === "completed") {
+        mainWindow?.webContents.send("browser:download-complete", filename);
+        if (storePackageUrl) {
+          installDownloadedStoreApp(filePath, storePackageUrl)
+            .then((installedApp) => {
+              mainWindow?.webContents.send("store:app-installed", installedApp);
+            })
+            .catch((error) => {
+              mainWindow?.webContents.send("store:install-error", {
+                filename,
+                message: error.message
+              });
+              console.error(`Could not install PRISMA store package "${filename}":`, error.message);
+            });
+        }
+      } else if (state === "interrupted") {
+        mainWindow?.webContents.send("browser:download-error", `O download "${filename}" foi interrompido.`);
+      }
+    });
+  });
 }
 
 function readSettings() {
@@ -469,7 +707,7 @@ function validateAccountApiBase(value) {
   try {
     parsed = new URL(String(value || "").trim());
   } catch {
-    throw new Error("Informe o endereço da API Astra.");
+    throw new Error("Informe o endereço da API PRISMA.");
   }
   if (!["http:", "https:"].includes(parsed.protocol)) {
     throw new Error("O endereço da API precisa usar HTTP ou HTTPS.");
@@ -493,15 +731,15 @@ async function accountRequest(account, route, options = {}) {
       signal: AbortSignal.timeout(30_000)
     });
   } catch (error) {
-    throw new Error(`Não foi possível conectar à API Astra: ${error.message}`);
+    throw new Error(`Não foi possível conectar à API PRISMA: ${error.message}`);
   }
   let result;
   try {
     result = await response.json();
   } catch {
-    throw new Error("A API Astra retornou uma resposta inválida.");
+    throw new Error("A API PRISMA retornou uma resposta inválida.");
   }
-  if (!response.ok) throw new Error(result.error || `A API Astra respondeu ${response.status}.`);
+  if (!response.ok) throw new Error(result.error || `A API PRISMA respondeu ${response.status}.`);
   return result;
 }
 
@@ -525,15 +763,15 @@ ipcMain.handle("account:authenticate", async (event, input) => {
       signal: AbortSignal.timeout(30_000)
     });
   } catch (error) {
-    throw new Error(`Não foi possível conectar à API Astra: ${error.message}`);
+    throw new Error(`Não foi possível conectar à API PRISMA: ${error.message}`);
   }
   let result;
   try {
     result = await response.json();
   } catch {
-    throw new Error("A API Astra retornou uma resposta inválida.");
+    throw new Error("A API PRISMA retornou uma resposta inválida.");
   }
-  if (!response.ok) throw new Error(result.error || `A API Astra respondeu ${response.status}.`);
+  if (!response.ok) throw new Error(result.error || `A API PRISMA respondeu ${response.status}.`);
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error("A proteção da conta no Windows não está disponível.");
   }
@@ -641,7 +879,7 @@ ipcMain.handle("chat:send", async (_event, input) => {
     role: "system",
     content:
       [
-        "Você é Astra, uma assistente de IA original, prestativa e acolhedora. Responda em português brasileiro, salvo se pedirem outro idioma. Vá direto ao ponto e use respostas concisas. Quando houver etapas ou vários itens, organize em lista curta. Não invente detalhes.",
+        "Você é PRISMA AI, uma inteligência artificial original, prestativa e acolhedora. Responda em português brasileiro, salvo se pedirem outro idioma. Vá direto ao ponto e use respostas concisas. Quando houver etapas ou vários itens, organize em lista curta. Não invente detalhes.",
         input.educationMode === true
           ? "O Modo Educação está ativo. Ajude professores e alunos a aprender segurança digital defensiva com linguagem adequada à idade e exemplos fictícios. Priorize reconhecer phishing e golpes, proteger contas e dispositivos, privacidade, autenticação em duas etapas e como pedir ajuda a um adulto ou à equipe de TI. Para professores, ofereça objetivos, planos de aula, atividades seguras e quizzes com gabarito. Nunca peça senhas, códigos de verificação, dados pessoais, mensagens reais com informações sensíveis ou que alguém abra um link suspeito. Não forneça instruções, código ou passos para invadir contas ou sistemas, explorar vulnerabilidades, criar malware, roubar credenciais, contornar proteções ou evitar detecção. Se pedirem isso, recuse brevemente e redirecione para prevenção, conceitos gerais ou um exercício fictício e seguro."
           : ""
@@ -772,6 +1010,309 @@ ipcMain.handle("chat:send", async (_event, input) => {
   return reply.trim();
 });
 
+function pcSettings() {
+  const settings = readSettings();
+  return {
+    apps: Array.isArray(settings.pcApps) ? settings.pcApps : [],
+    permitted: Array.isArray(settings.pcPermittedApps) ? settings.pcPermittedApps : [],
+    blocked: Array.isArray(settings.pcBlockedApps) ? settings.pcBlockedApps : [],
+    history: Array.isArray(settings.pcHistory) ? settings.pcHistory.slice(-100) : []
+  };
+}
+
+function normalizeAppName(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR");
+}
+
+function appWithId(app, index) {
+  return {
+    ...app,
+    id: app.id || `${normalizeAppName(app.name).replace(/[^a-z0-9]+/g, "-")}-${index}`
+  };
+}
+
+function isAuthorizedPrismaPath(target) {
+  const allowedRoots = [
+    app.getPath("documents"),
+    app.getPath("pictures"),
+    app.getPath("downloads"),
+    path.join(app.getPath("userData"), "Prisma")
+  ];
+  const resolved = path.resolve(target);
+  return allowedRoots.some((root) => resolved === root || resolved.startsWith(`${root}${path.sep}`));
+}
+
+function discoverWindowsApps() {
+  return new Promise((resolve, reject) => {
+    const script = [
+      "$apps = @();",
+      "$roots = @([Environment]::GetFolderPath('CommonStartMenu'), [Environment]::GetFolderPath('StartMenu'));",
+      "foreach ($root in $roots) {",
+      " if ($root -and (Test-Path $root)) {",
+      "  Get-ChildItem -Path $root -Filter '*.lnk' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {",
+      "   try { $shell = New-Object -ComObject WScript.Shell; $link = $shell.CreateShortcut($_.FullName);",
+      "   if ($link.TargetPath -and (Test-Path $link.TargetPath)) {",
+      "    $apps += [PSCustomObject]@{ name=$_.BaseName; path=$link.TargetPath; icon=$link.TargetPath; origin='Menu Iniciar' } }",
+      "   } catch {}",
+      "  }",
+      " }",
+      "}",
+      "$apps | Sort-Object name -Unique | Select-Object -First 250 | ConvertTo-Json -Compress"
+    ].join(" ");
+    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) return reject(new Error(stderr.trim() || "Não foi possível pesquisar os aplicativos do Windows."));
+      try {
+        const parsed = stdout.trim() ? JSON.parse(stdout.trim()) : [];
+        resolve((Array.isArray(parsed) ? parsed : [parsed]).filter((app) =>
+          app && typeof app.name === "string" && typeof app.path === "string"
+        ));
+      } catch {
+        resolve([]);
+      }
+    });
+  });
+}
+
+ipcMain.handle("pc:catalog", async (event) => {
+  requireMainAppEvent(event);
+  const settings = readSettings();
+  let apps = Array.isArray(settings.pcApps) ? settings.pcApps : [];
+  if (!apps.length) {
+    apps = await discoverWindowsApps();
+    apps = apps.map(appWithId);
+    settings.pcApps = apps;
+    writeSettings(settings);
+  }
+  apps = apps.map(appWithId);
+  return { ...pcSettings(), apps };
+});
+
+ipcMain.handle("pc:refresh", async (event) => {
+  requireMainAppEvent(event);
+  let apps = await discoverWindowsApps();
+  apps = apps.map(appWithId);
+  const settings = readSettings();
+  settings.pcApps = apps;
+  writeSettings(settings);
+  return { ...pcSettings(), apps: apps.map(appWithId) };
+});
+
+ipcMain.handle("pc:permission", (event, input) => {
+  requireMainAppEvent(event);
+  const appId = String(input.appId || "");
+  const decision = input.allowed === true ? "allow" : "deny";
+  const settings = readSettings();
+  settings.pcPermittedApps = (settings.pcPermittedApps || []).filter((id) => id !== appId);
+  settings.pcBlockedApps = (settings.pcBlockedApps || []).filter((id) => id !== appId);
+  if (decision === "allow") settings.pcPermittedApps.push(appId);
+  else settings.pcBlockedApps.push(appId);
+  writeSettings(settings);
+  return pcSettings();
+});
+
+ipcMain.handle("pc:open", async (event, input) => {
+  requireMainAppEvent(event);
+  const appId = String(input.appId || "");
+  const apps = (readSettings().pcApps || []).map((app, index) => ({
+    ...app,
+    id: app.id || `${normalizeAppName(app.name)}-${index}`
+  }));
+  const appInfo = apps.find((app) => app.id === appId);
+  if (!appInfo) throw new Error("O aplicativo não está no catálogo autorizado.");
+  const settings = readSettings();
+  if ((settings.pcBlockedApps || []).includes(appId)) {
+    throw new Error("A abertura deste aplicativo foi bloqueada.");
+  }
+  if (!(settings.pcPermittedApps || []).includes(appId)) {
+    throw new Error("CONFIRMATION_REQUIRED");
+  }
+  const launched = await shell.openPath(appInfo.path);
+  if (launched) throw new Error(`O Windows não iniciou o aplicativo: ${launched}`);
+  settings.pcHistory = [
+    ...(settings.pcHistory || []).slice(-99),
+    { appId, name: appInfo.name, path: appInfo.path, at: new Date().toISOString(), action: "open" }
+  ];
+  writeSettings(settings);
+  return { name: appInfo.name, path: appInfo.path, sent: true };
+});
+
+ipcMain.handle("browser:apps:list", (event) => {
+  requireMainAppEvent(event);
+  return getInstalledBrowserApps();
+});
+
+ipcMain.handle("store:catalog", async (event) => {
+  requireMainAppEvent(event);
+  return loadAppStoreCatalog();
+});
+
+ipcMain.handle("store:app:download", async (event, appId) => {
+  requireMainAppEvent(event);
+  const installedApp = await downloadAndInstallStoreApp(String(appId || ""));
+  mainWindow?.webContents.send("store:app-installed", installedApp);
+  return installedApp;
+});
+
+ipcMain.handle("windows-apps:search", (event, query) => {
+  requireMainAppEvent(event);
+  return getWindowsAppManager().search(query);
+});
+
+ipcMain.handle("windows-apps:details", (event, packageId) => {
+  requireMainAppEvent(event);
+  return getWindowsAppManager().details(packageId);
+});
+
+ipcMain.handle("windows-apps:library", async (event) => {
+  requireMainAppEvent(event);
+  const manager = getWindowsAppManager();
+  const apps = manager.listManagedApps();
+  const startMenuApps = await discoverWindowsApps();
+  return apps.map((managedApp) => {
+    const shortcut = managedApp.state === "installed"
+      ? startMenuApps.find((entry) => normalizeAppName(entry.name) === normalizeAppName(managedApp.name))
+      : null;
+    return { ...managedApp, canOpen: Boolean(shortcut) };
+  });
+});
+
+ipcMain.handle("windows-apps:operations", (event) => {
+  requireMainAppEvent(event);
+  return getWindowsAppManager().listOperations();
+});
+
+ipcMain.handle("windows-apps:install", (event, details) => {
+  requireMainAppEvent(event);
+  return getWindowsAppManager().startInstall(details);
+});
+
+ipcMain.handle("windows-apps:update", (event, packageId) => {
+  requireMainAppEvent(event);
+  return getWindowsAppManager().startUpdate(packageId);
+});
+
+ipcMain.handle("windows-apps:uninstall", (event, packageId) => {
+  requireMainAppEvent(event);
+  return getWindowsAppManager().startUninstall(packageId);
+});
+
+ipcMain.handle("windows-apps:open", async (event, packageId) => {
+  requireMainAppEvent(event);
+  const manager = getWindowsAppManager();
+  const managedApp = manager.listManagedApps().find(
+    (entry) => entry.packageId === String(packageId || "") && entry.state === "installed"
+  );
+  if (!managedApp) throw new Error("O aplicativo não está confirmado como instalado pelo PRISMA.");
+  const startMenuApps = await discoverWindowsApps();
+  const shortcut = startMenuApps.find(
+    (entry) => normalizeAppName(entry.name) === normalizeAppName(managedApp.name)
+  );
+  if (!shortcut || !fs.existsSync(shortcut.path)) {
+    throw new Error("Não foi encontrado um atalho válido deste aplicativo no Menu Iniciar do Windows.");
+  }
+  const launchError = await shell.openPath(shortcut.path);
+  if (launchError) throw new Error(`O Windows não conseguiu abrir o aplicativo: ${launchError}`);
+  return { name: managedApp.name, opened: true };
+});
+
+ipcMain.handle("browser:apps:install", (event, input) => {
+  requireMainAppEvent(event);
+  return saveInstalledBrowserApp(input);
+});
+
+ipcMain.handle("browser:apps:remove", (event, appId) => {
+  requireMainAppEvent(event);
+  const settings = readSettings();
+  const apps = getInstalledBrowserApps(settings);
+  if (!apps.some((entry) => entry.id === appId)) {
+    throw new Error("O app web não está instalado no PRISMA.");
+  }
+  settings.browserApps = apps.filter((entry) => entry.id !== appId);
+  writeSettings(settings);
+  return true;
+});
+
+ipcMain.handle("browser:downloads:list", async (event) => {
+  requireMainAppEvent(event);
+  const directory = getBrowserDownloadsDirectory();
+  let entries;
+  try {
+    entries = await fs.promises.readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw new Error(`Não foi possível listar os downloads do PRISMA: ${error.message}`);
+  }
+  const files = await Promise.all(entries.filter((entry) => entry.isFile()).map(async (entry) => {
+    const filePath = path.join(directory, entry.name);
+    const stat = await fs.promises.stat(filePath);
+    return { name: entry.name.replace(/^[0-9a-f-]{36}-/i, ""), size: stat.size, modifiedAt: stat.mtime.toISOString() };
+  }));
+  return files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+});
+
+ipcMain.handle("filesystem:list", async (event, input) => {
+  requireMainAppEvent(event);
+  const directory = String(input.path || app.getPath("documents"));
+  const allowedRoots = [
+    app.getPath("documents"),
+    app.getPath("pictures"),
+    app.getPath("downloads"),
+    path.join(app.getPath("userData"), "Prisma")
+  ];
+  const resolved = path.resolve(directory);
+  if (!isAuthorizedPrismaPath(resolved)) {
+    throw new Error("Este diretório não foi autorizado.");
+  }
+  const entries = await fs.promises.readdir(resolved, { withFileTypes: true });
+  return entries
+    .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
+    .map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory(), path: path.join(resolved, entry.name) }));
+});
+
+ipcMain.handle("filesystem:home", (event) => {
+  requireMainAppEvent(event);
+  return app.getPath("documents");
+});
+
+ipcMain.handle("filesystem:action", async (event, input) => {
+  requireMainAppEvent(event);
+  const action = String(input.action || "");
+  const target = path.resolve(String(input.path || ""));
+  if (!target) throw new Error("Informe um caminho válido.");
+  if (!isAuthorizedPrismaPath(target)) throw new Error("Este diretório não foi autorizado.");
+  if (action === "create-folder") {
+    await fs.promises.mkdir(target, { recursive: false });
+    return { path: target };
+  }
+  if (action === "create-file") {
+    await fs.promises.writeFile(target, "", { flag: "wx" });
+    return { path: target };
+  }
+  if (action === "rename") {
+    await fs.promises.rename(target, path.resolve(String(input.destination || "")));
+    return { path: path.resolve(String(input.destination || "")) };
+  }
+  if (action === "delete") {
+    const stat = await fs.promises.stat(target);
+    if (stat.isDirectory()) await fs.promises.rm(target, { recursive: true });
+    else await fs.promises.unlink(target);
+    return { deleted: true };
+  }
+  throw new Error("Ação de arquivo não permitida.");
+});
+
 function createWindow() {
   microphoneConsentGranted = false;
   mainWindow = new BrowserWindow({
@@ -780,13 +1321,42 @@ function createWindow() {
     minWidth: 760,
     minHeight: 620,
     backgroundColor: "#080a12",
-    title: "Astra",
+    title: "PRISMA",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      webviewTag: true
     }
+  });
+
+  mainWindow.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    if (!isAllowedBrowserUrl(params.src)) event.preventDefault();
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+  });
+  mainWindow.webContents.on("did-attach-webview", (_event, browserContents) => {
+    const preventUnsafeNavigation = (event, url) => {
+      if (!isAllowedBrowserUrl(url)) event.preventDefault();
+    };
+    browserContents.on("will-navigate", preventUnsafeNavigation);
+    browserContents.on("will-redirect", preventUnsafeNavigation);
+    browserContents.on("did-fail-load", (_event, errorCode, errorDescription, _validatedURL, isMainFrame) => {
+      if (isMainFrame && errorCode !== -3) {
+        mainWindow?.webContents.send("browser:load-error", errorDescription);
+      }
+    });
+    browserContents.setWindowOpenHandler(({ url }) => {
+      if (isAllowedBrowserUrl(url)) {
+        browserContents.loadURL(url).catch((error) => {
+          console.error("In-app browser navigation failed:", error.message);
+        });
+      }
+      return { action: "deny" };
+    });
   });
 
   mainWindow.on("closed", () => {
@@ -797,6 +1367,22 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (process.platform === "win32") {
+    try {
+      const { WindowsAppManager } = require("./windows-app-manager");
+      windowsAppManager = new WindowsAppManager({
+        userDataPath: app.getPath("userData"),
+        onEvent: (payload) => mainWindow?.webContents.send("windows-apps:event", payload)
+      });
+    } catch (error) {
+      windowsAppManagerError = `O gerenciador Windows não pôde iniciar: ${error.message}`;
+      console.error(windowsAppManagerError);
+    }
+  } else {
+    windowsAppManagerError = "A PRISMA STORE de aplicativos Windows só está disponível no Windows.";
+  }
+  configurePrismaDownloads(session.fromPartition("persist:prisma-browser"));
+  configurePrismaDownloads(session.defaultSession);
   session.defaultSession.setPermissionCheckHandler(
     (webContents, permission, _origin, details) =>
       permission === "media" &&
@@ -829,4 +1415,11 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", () => {
+  if (windowsAppManager) {
+    windowsAppManager.close();
+    windowsAppManager = undefined;
+  }
 });

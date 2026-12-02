@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 let nextRequestId = 0;
 
-contextBridge.exposeInMainWorld("astra", {
+contextBridge.exposeInMainWorld("prisma", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   getAccount: () => ipcRenderer.invoke("account:get"),
@@ -25,6 +25,62 @@ contextBridge.exposeInMainWorld("astra", {
     ipcRenderer.on("tv:status", listener);
     return () => ipcRenderer.removeListener("tv:status", listener);
   },
+  getPcCatalog: () => ipcRenderer.invoke("pc:catalog"),
+  refreshPcCatalog: () => ipcRenderer.invoke("pc:refresh"),
+  setPcPermission: (appId, allowed) => ipcRenderer.invoke("pc:permission", { appId, allowed }),
+  openPcApp: (appId) => ipcRenderer.invoke("pc:open", { appId }),
+  listBrowserApps: () => ipcRenderer.invoke("browser:apps:list"),
+  installBrowserApp: (input) => ipcRenderer.invoke("browser:apps:install", input),
+  removeBrowserApp: (appId) => ipcRenderer.invoke("browser:apps:remove", appId),
+  listBrowserDownloads: () => ipcRenderer.invoke("browser:downloads:list"),
+  getAppStoreCatalog: () => ipcRenderer.invoke("store:catalog"),
+  downloadStoreApp: (appId) => ipcRenderer.invoke("store:app:download", appId),
+  searchWindowsApps: (query) => ipcRenderer.invoke("windows-apps:search", query),
+  getWindowsAppDetails: (packageId) => ipcRenderer.invoke("windows-apps:details", packageId),
+  listWindowsApps: () => ipcRenderer.invoke("windows-apps:library"),
+  listWindowsAppOperations: () => ipcRenderer.invoke("windows-apps:operations"),
+  installWindowsApp: (details) => ipcRenderer.invoke("windows-apps:install", details),
+  updateWindowsApp: (packageId) => ipcRenderer.invoke("windows-apps:update", packageId),
+  uninstallWindowsApp: (packageId) => ipcRenderer.invoke("windows-apps:uninstall", packageId),
+  openWindowsApp: (packageId) => ipcRenderer.invoke("windows-apps:open", packageId),
+  onWindowsAppsEvent: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("windows-apps:event", listener);
+    return () => ipcRenderer.removeListener("windows-apps:event", listener);
+  },
+  onStoreAppInstalled: (callback) => {
+    const listener = (_event, app) => callback(app);
+    ipcRenderer.on("store:app-installed", listener);
+    return () => ipcRenderer.removeListener("store:app-installed", listener);
+  },
+  onStoreInstallError: (callback) => {
+    const listener = (_event, error) => callback(error);
+    ipcRenderer.on("store:install-error", listener);
+    return () => ipcRenderer.removeListener("store:install-error", listener);
+  },
+  onBrowserLoadError: (callback) => {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on("browser:load-error", listener);
+    return () => ipcRenderer.removeListener("browser:load-error", listener);
+  },
+  onBrowserDownloadBlocked: (callback) => {
+    const listener = (_event, filename) => callback(filename);
+    ipcRenderer.on("browser:download-blocked", listener);
+    return () => ipcRenderer.removeListener("browser:download-blocked", listener);
+  },
+  onBrowserDownloadComplete: (callback) => {
+    const listener = (_event, filename) => callback(filename);
+    ipcRenderer.on("browser:download-complete", listener);
+    return () => ipcRenderer.removeListener("browser:download-complete", listener);
+  },
+  onBrowserDownloadError: (callback) => {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on("browser:download-error", listener);
+    return () => ipcRenderer.removeListener("browser:download-error", listener);
+  },
+  getFilesHome: () => ipcRenderer.invoke("filesystem:home"),
+  listFiles: (directory) => ipcRenderer.invoke("filesystem:list", { path: directory }),
+  fileAction: (action, input) => ipcRenderer.invoke("filesystem:action", { action, ...input }),
   sendMessage: (messages, onChunk, educationMode = false) => {
     const requestId = `${Date.now()}-${++nextRequestId}`;
     const listener = (_event, payload) => {
