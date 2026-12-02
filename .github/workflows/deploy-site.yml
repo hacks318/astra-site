@@ -1,4 +1,4 @@
-name: Deploy Astra download site
+name: Deploy PRISMA site
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     env:
-      ASTRA_API_BASE_URL: ${{ vars.ASTRA_API_BASE_URL }}
+      PRISMA_API_BASE_URL: ${{ vars.PRISMA_API_BASE_URL }}
     steps:
       - name: Check out site
         uses: actions/checkout@v4
@@ -34,15 +34,15 @@ jobs:
         with:
           enablement: true
 
-      - name: Configure Astra API endpoint
+      - name: Configure PRISMA API endpoint
         run: |
-          node -e 'const fs = require("node:fs"); fs.writeFileSync("site/runtime-config.js", `window.ASTRA_API_BASE_URL = ${JSON.stringify(process.env.ASTRA_API_BASE_URL || "")};\nwindow.ASTRA_API_BASE_URL_REQUIRED = true;\n`);'
+          node -e 'const fs = require("node:fs"); fs.writeFileSync("site/runtime-config.js", `window.PRISMA_API_BASE_URL = ${JSON.stringify(process.env.PRISMA_API_BASE_URL || "")};\nwindow.PRISMA_API_BASE_URL_REQUIRED = true;\n`);'
 
       - name: Upload site files
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: site
 
       - name: Publish site
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
