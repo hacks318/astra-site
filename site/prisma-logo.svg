@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 48">
+  <defs>
+    <linearGradient id="prisma-purple" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#c9a8ff"/>
+      <stop offset="1" stop-color="#8d62ea"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="14" fill="#11101d" stroke="#a47bff" stroke-opacity=".65"/>
+  <path d="M14 12h12c8 0 13 4 13 11 0 8-5 12-14 12h-5v7h-6V12Zm6 6v11h5c5 0 8-2 8-6 0-3-2-5-7-5h-6Z" fill="url(#prisma-purple)"/>
+  <text x="60" y="35" fill="#f4f1ff" font-family="Segoe UI, Arial, sans-serif" font-size="29" font-weight="700" letter-spacing="1.5">PRISMA</text>
+</svg>

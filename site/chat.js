@@ -1,299 +1,106 @@
-const messagesElement = document.getElementById("messages");
-const emptyState = document.getElementById("empty-state");
-const composer = document.getElementById("composer");
-const messageInput = document.getElementById("message-input");
-const sendButton = document.getElementById("send-button");
-const chatError = document.getElementById("chat-error");
-const chatList = document.getElementById("chat-list");
-const modelStatus = document.getElementById("model-status");
-const STORAGE_KEY = "astra-local-conversations";
+const configuredApiBase = String(window.PRISMA_API_BASE_URL || window.ASTRA_API_BASE_URL || "").trim().replace(/\/+$/, "");
 const githubPages = location.hostname === "github.io" || location.hostname.endsWith(".github.io");
-const configuredApiBase = String(window.ASTRA_API_BASE_URL || "").trim().replace(/\/+$/, "");
 const apiBase = configuredApiBase || (
-  window.ASTRA_API_BASE_URL_REQUIRED || githubPages
+  window.PRISMA_API_BASE_URL_REQUIRED ||
+  window.ASTRA_API_BASE_URL_REQUIRED ||
+  githubPages
     ? ""
     : `${location.origin}/v1`
 );
+const windowElement = document.getElementById("os-window");
+const titleElement = document.getElementById("window-title");
+const content = document.getElementById("window-content");
 
-let conversations = loadConversations();
-let activeChatId = "";
-let isSending = false;
+function closeWindow() { windowElement.classList.remove("open"); }
+document.getElementById("close-window").addEventListener("click", closeWindow);
 
-modelStatus.textContent = apiBase
-  ? "A IA está pronta pelo servidor Astra. O histórico fica salvo neste navegador."
-  : "O chat precisa do endereço público da API Astra para funcionar neste site.";
-
-function loadConversations() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    return Array.isArray(saved) ? saved.filter((chat) =>
-      typeof chat.id === "string" &&
-      Array.isArray(chat.messages) &&
-      chat.messages.every((message) =>
-        message && ["user", "assistant"].includes(message.role) && typeof message.content === "string"
-      )
-    ) : [];
-  } catch (error) {
-    chatError.textContent = `Não foi possível ler o histórico salvo: ${error.message}`;
-    return [];
-  }
-}
-
-function persistConversations() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
-  } catch (error) {
-    chatError.textContent = `Não foi possível salvar neste aparelho: ${error.message}`;
-  }
-}
-
-function renderChatList() {
-  chatList.replaceChildren();
-  for (const chat of [...conversations].reverse()) {
-    const firstMessage = chat.messages.find((message) => message.role === "user");
-    if (!firstMessage) continue;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `chat-item${chat.id === activeChatId ? " active" : ""}`;
-    button.textContent = firstMessage.content;
-    button.title = firstMessage.content;
-    button.addEventListener("click", () => selectConversation(chat.id));
-    chatList.append(button);
-  }
-}
-
-function appendInlineMarkdown(container, text) {
-  const tokenPattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
-  let lastIndex = 0;
-  for (const match of text.matchAll(tokenPattern)) {
-    container.append(document.createTextNode(text.slice(lastIndex, match.index)));
-    const token = match[0];
-    if (token.startsWith("`")) {
-      const code = document.createElement("code");
-      code.textContent = token.slice(1, -1);
-      container.append(code);
-    } else if (token.startsWith("**") || token.startsWith("__")) {
-      const strong = document.createElement("strong");
-      strong.textContent = token.slice(2, -2);
-      container.append(strong);
-    } else if (token.startsWith("*") || token.startsWith("_")) {
-      const emphasis = document.createElement("em");
-      emphasis.textContent = token.slice(1, -1);
-      container.append(emphasis);
-    } else {
-      const [, label, href] = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
-      const link = document.createElement("a");
-      link.textContent = label;
-      link.href = href;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      container.append(link);
-    }
-    lastIndex = match.index + token.length;
-  }
-  container.append(document.createTextNode(text.slice(lastIndex)));
-}
-
-function renderMarkdown(container, content) {
-  const lines = content.replace(/\r\n?/g, "\n").split("\n");
-  let paragraph = [];
-  let list;
-  let codeLines;
-
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    const element = document.createElement("p");
-    appendInlineMarkdown(element, paragraph.join(" "));
-    container.append(element);
-    paragraph = [];
-  };
-  const closeList = () => {
-    list = undefined;
-  };
-
-  for (const line of lines) {
-    if (codeLines) {
-      if (/^\s*```/.test(line)) {
-        const pre = document.createElement("pre");
-        const code = document.createElement("code");
-        code.textContent = codeLines.join("\n");
-        pre.append(code);
-        container.append(pre);
-        codeLines = undefined;
-      } else {
-        codeLines.push(line);
-      }
-      continue;
-    }
-    if (/^\s*```/.test(line)) {
-      flushParagraph();
-      closeList();
-      codeLines = [];
-      continue;
-    }
-    if (!line.trim()) {
-      flushParagraph();
-      closeList();
-      continue;
-    }
-
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
-    if (heading) {
-      flushParagraph();
-      closeList();
-      const element = document.createElement(`h${heading[1].length + 1}`);
-      appendInlineMarkdown(element, heading[2]);
-      container.append(element);
-      continue;
-    }
-
-    const item = line.match(/^\s*(?:([-*+])|(\d+)\.)\s+(.+)$/);
-    if (item) {
-      flushParagraph();
-      const tagName = item[2] ? "ol" : "ul";
-      if (!list || list.tagName.toLowerCase() !== tagName) {
-        closeList();
-        list = document.createElement(tagName);
-        container.append(list);
-      }
-      const element = document.createElement("li");
-      appendInlineMarkdown(element, item[3]);
-      list.append(element);
-      continue;
-    }
-    closeList();
-    paragraph.push(line);
-  }
-  flushParagraph();
-  if (codeLines) {
-    const pre = document.createElement("pre");
-    const code = document.createElement("code");
-    code.textContent = codeLines.join("\n");
-    pre.append(code);
-    container.append(pre);
-  }
-}
-
-function appendMessage(role, content) {
-  emptyState.hidden = true;
-  const message = document.createElement("div");
-  message.className = `message ${role}`;
-  if (role === "assistant") renderMarkdown(message, content);
-  else message.textContent = content;
-  messagesElement.append(message);
-  messagesElement.scrollTop = messagesElement.scrollHeight;
-}
-
-function showMessages(messages) {
-  messagesElement.replaceChildren(emptyState);
-  emptyState.hidden = messages.length > 0;
-  for (const message of messages) appendMessage(message.role, message.content);
-}
-
-function selectConversation(chatId) {
-  const chat = conversations.find((entry) => entry.id === chatId);
-  if (!chat) return;
-  activeChatId = chat.id;
-  showMessages(chat.messages);
-  renderChatList();
-}
-
-function updateConversation(messages) {
-  const now = Date.now();
-  let chat = conversations.find((entry) => entry.id === activeChatId);
-  if (!chat) {
-    const id = typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${now}-${Math.random().toString(16).slice(2)}`;
-    chat = { id, createdAt: now, updatedAt: now, messages: [] };
-    conversations.push(chat);
-    activeChatId = chat.id;
-  }
-  chat.messages = messages;
-  chat.updatedAt = now;
-  persistConversations();
-  renderChatList();
-}
-
-async function requestModel(messages) {
-  if (!apiBase) {
-    throw new Error("Configure ASTRA_API_BASE_URL no GitHub para conectar o chat à API Astra.");
-  }
-  const context = messages.slice(-10);
-  let contextChars = context.reduce((total, message) => total + message.content.length, 0);
-  while (context.length > 1 && contextChars > 20_000) {
-    contextChars -= context.shift().content.length;
-  }
-  const response = await fetch(`${apiBase}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages: context, stream: false })
-  });
-  let result;
-  try {
-    result = await response.json();
-  } catch {
-    throw new Error("A API Astra retornou uma resposta inválida.");
-  }
-  if (!response.ok) {
-    throw new Error(result.error || `A API Astra respondeu ${response.status}.`);
-  }
-  const reply = result?.choices?.[0]?.message?.content;
-  if (typeof reply !== "string" || !reply.trim()) {
-    throw new Error("A API Astra não retornou uma resposta de texto.");
-  }
-  return reply.trim();
-}
-
-document.getElementById("new-chat").addEventListener("click", () => {
-  activeChatId = "";
-  showMessages([]);
-  chatError.textContent = "";
-  messageInput.focus();
-  renderChatList();
-});
-
-composer.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const content = messageInput.value.trim();
-  if (!content || isSending) return;
-
-  isSending = true;
-  sendButton.disabled = true;
-  chatError.textContent = "";
-  messageInput.value = "";
-  messageInput.style.height = "auto";
-
-  const chat = conversations.find((entry) => entry.id === activeChatId);
-  const history = [...(chat?.messages || []), { role: "user", content }];
-  appendMessage("user", content);
-  try {
-    updateConversation(history);
-    const reply = await requestModel(history.slice(-8));
-    const updatedHistory = [...history, { role: "assistant", content: reply }];
-    updateConversation(updatedHistory);
-    appendMessage("assistant", reply);
-  } catch (error) {
-    chatError.textContent = error.message || "A API Astra encontrou um erro desconhecido.";
-    modelStatus.textContent = "Não foi possível acessar a IA Astra. Tente novamente.";
-  } finally {
-    isSending = false;
-    sendButton.disabled = false;
-    messageInput.focus();
-  }
-});
-
-messageInput.addEventListener("input", () => {
-  messageInput.style.height = "auto";
-  messageInput.style.height = `${Math.min(messageInput.scrollHeight, 130)}px`;
-});
-
-messageInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey) {
+function renderAI() {
+  titleElement.textContent = "PRISMA AI";
+  content.innerHTML = `<div class="ai-chat"><div class="messages" id="messages"><div class="assistant-message">Olá. Sou a PRISMA AI. Como posso ajudar?</div></div><form id="ai-form"><input id="ai-input" autocomplete="off" placeholder="Pergunte ou peça um projeto..." /><button type="submit">Enviar</button></form></div>`;
+  const messages = document.getElementById("messages");
+  const form = document.getElementById("ai-form");
+  const input = document.getElementById("ai-input");
+  const history = [];
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    composer.requestSubmit();
-  }
-});
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    messages.insertAdjacentHTML("beforeend", `<div class="user-message"></div>`);
+    messages.lastElementChild.textContent = text;
+    history.push({ role: "user", content: text });
+    const reply = document.createElement("div");
+    reply.className = "assistant-message";
+    reply.textContent = "Pensando...";
+    messages.append(reply);
+    try {
+      const response = await fetch(`${apiBase}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: history })
+      });
+      if (!response.ok) throw new Error(`A API respondeu ${response.status}.`);
+      const data = await response.json();
+      const answer = data.choices?.[0]?.message?.content || "Não recebi uma resposta de texto.";
+      reply.textContent = answer;
+      history.push({ role: "assistant", content: answer });
+    } catch (error) {
+      reply.textContent = `Não foi possível conectar à PRISMA AI: ${error.message}`;
+    }
+  });
+}
 
-showMessages([]);
-renderChatList();
+function renderFiles() {
+  titleElement.textContent = "Explorador de arquivos";
+  content.innerHTML = `<div class="simple-app"><p>Áreas autorizadas</p><div class="folder-grid"><button>▣<span>Projetos</span></button><button>▣<span>Documentos</span></button><button>▣<span>Imagens</span></button><button>▣<span>Downloads</span></button></div></div>`;
+}
+
+function renderStudio() {
+  titleElement.textContent = "PRISMA STUDIO";
+  content.innerHTML = `<div class="studio-app"><textarea id="studio-code"><main><h1>Meu projeto PRISMA</h1></main></textarea><button id="studio-run">Executar projeto</button><iframe id="studio-preview"></iframe></div>`;
+  document.getElementById("studio-run").addEventListener("click", () => {
+    document.getElementById("studio-preview").srcdoc = `<!doctype html><html><body style="font-family:Segoe UI;padding:32px">${document.getElementById("studio-code").value}</body></html>`;
+  });
+}
+
+function renderBrowser() {
+  titleElement.textContent = "PRISMA Browser";
+  content.innerHTML = `<form class="browser-bar" id="browser-form"><input id="browser-url" value="https://www.google.com" /><button>Ir</button></form><iframe class="browser-frame" id="browser-frame"></iframe>`;
+  const form = document.getElementById("browser-form");
+  const input = document.getElementById("browser-url");
+  const frame = document.getElementById("browser-frame");
+  form.addEventListener("submit", (event) => { event.preventDefault(); frame.src = input.value.startsWith("http") ? input.value : `https://www.google.com/search?q=${encodeURIComponent(input.value)}`; });
+  frame.src = "https://www.google.com";
+}
+
+function openApp(app) {
+  windowElement.classList.add("open");
+  if (app === "ai") renderAI();
+  if (app === "files") renderFiles();
+  if (app === "studio") renderStudio();
+  if (app === "browser") renderBrowser();
+}
+
+document.querySelectorAll("[data-open]").forEach((button) => button.addEventListener("click", () => openApp(button.dataset.open)));
+
+const clock = document.getElementById("os-clock");
+function updateClock() { clock.textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }
+setInterval(updateClock, 1000);
+updateClock();
+openApp("ai");
+
+document.getElementById("voice-button").addEventListener("click", () => {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    alert("Reconhecimento de voz não disponível neste navegador. Use o chat por texto.");
+    return;
+  }
+  const recognition = new Recognition();
+  recognition.lang = "pt-BR";
+  recognition.onresult = (event) => {
+    const text = event.results[0][0].transcript;
+    const input = document.getElementById("ai-input");
+    if (input) { input.value = text; input.form.requestSubmit(); }
+  };
+  recognition.start();
+});
