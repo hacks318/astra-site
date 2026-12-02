@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "category": "Vídeo",
+      "description": "Vídeos, canais e transmissões ao vivo.",
+      "url": "https://www.youtube.com/",
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/youtube.prismaapp"
+    },
+    {
+      "id": "google-drive",
+      "name": "Google Drive",
+      "category": "Produtividade",
+      "description": "Arquivos e documentos na nuvem.",
+      "url": "https://drive.google.com/",
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/google-drive.prismaapp"
+    },
+    {
+      "id": "google-docs",
+      "name": "Google Docs",
+      "category": "Produtividade",
+      "description": "Crie e edite documentos online.",
+      "url": "https://docs.google.com/",
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/google-docs.prismaapp"
+    },
+    {
+      "id": "whatsapp-web",
+      "name": "WhatsApp Web",
+      "category": "Comunicação",
+      "description": "Mensagens e chamadas pelo navegador.",
+      "url": "https://web.whatsapp.com/",
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/whatsapp-web.prismaapp"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "category": "Música",
+      "description": "Música e podcasts pela web.",
+      "url": "https://open.spotify.com/",
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/spotify.prismaapp"
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "category": "Produtividade",
+      "description": "Notas, documentos e organização de projetos.",
+      "url": "https://www.notion.so/",
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/notion.prismaapp"
+    }
+  ]
+}

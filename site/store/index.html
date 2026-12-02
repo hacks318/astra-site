@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Loja PRISMA</title>
+    <style>
+      :root { color-scheme: dark; font-family: "Segoe UI", sans-serif; background: #080b14; color: #eef2ff; }
+      * { box-sizing: border-box; }
+      body { max-width: 900px; margin: 0 auto; padding: 32px 18px; }
+      header { margin-bottom: 24px; }
+      h1 { margin: 0 0 8px; }
+      p { color: #aab4ca; line-height: 1.5; }
+      #apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+      article { padding: 16px; border: 1px solid #293149; border-radius: 12px; background: #111626; }
+      article h2 { margin: 8px 0; font-size: 17px; }
+      article small { color: #9c8aff; }
+      a { display: inline-block; margin-top: 10px; padding: 9px 12px; border-radius: 8px; background: #6553b9; color: white; text-decoration: none; }
+      #status { min-height: 24px; }
+      .notice { margin-top: 24px; padding: 12px; border: 1px solid #293149; border-radius: 10px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Loja PRISMA</h1>
+      <p>Baixe pacotes web para instalar atalhos de apps HTTPS dentro do PRISMA.</p>
+    </header>
+    <p id="status" role="status">Carregando catálogo...</p>
+    <main id="apps"></main>
+    <p class="notice">Abra esta página no Navegador do PRISMA e baixe o pacote para adicionar o app à tela inicial. Os pacotes não executam programas do Windows. Esta página não aparece na navegação pública, mas seu endereço não é privado.</p>
+    <script>
+      const status = document.querySelector("#status");
+      const apps = document.querySelector("#apps");
+      fetch("./catalog.json", { cache: "no-store" })
+        .then((response) => {
+          if (!response.ok) throw new Error(`Catálogo indisponível (${response.status}).`);
+          return response.json();
+        })
+        .then((catalog) => {
+          if (!Array.isArray(catalog.apps)) throw new Error("O catálogo está inválido.");
+          apps.replaceChildren();
+          for (const app of catalog.apps) {
+            const card = document.createElement("article");
+            const category = document.createElement("small");
+            category.textContent = app.category;
+            const title = document.createElement("h2");
+            title.textContent = app.name;
+            const description = document.createElement("p");
+            description.textContent = app.description;
+            const download = document.createElement("a");
+            download.href = app.packageUrl;
+            download.download = `${app.id}.prismaapp`;
+            download.textContent = "Baixar para o PRISMA";
+            card.append(category, title, description, download);
+            apps.append(card);
+          }
+          status.textContent = `${catalog.apps.length} apps web disponíveis.`;
+        })
+        .catch((error) => {
+          status.textContent = `Não foi possível carregar a Loja PRISMA: ${error.message}`;
+        });
+    </script>
+  </body>
+</html>
