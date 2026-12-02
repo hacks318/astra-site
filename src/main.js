@@ -4,6 +4,7 @@ const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { discoverLGTVs, isPrivateIPv4, LGTVSession } = require("./lg-tv");
+const { isAuthorizedMainAppEvent } = require("./ipc-security");
 const {
   isBlockedBrowserDownload,
   isStorePackageUrl,
@@ -52,10 +53,11 @@ function isMainAppFrame(webContents, details) {
 
 function requireMainAppEvent(event) {
   if (
-    !mainWindow ||
-    event.sender !== mainWindow.webContents ||
-    !event.senderFrame?.isMainFrame ||
-    event.senderFrame.url !== mainWindow.webContents.getURL()
+    !isAuthorizedMainAppEvent(
+      event,
+      mainWindow?.webContents,
+      path.join(__dirname, "index.html")
+    )
   ) {
     throw new Error("Solicitação do PRISMA não autorizada.");
   }
