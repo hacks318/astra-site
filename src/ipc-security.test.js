@@ -1,35 +1,18 @@
 const assert = require("node:assert/strict");
-const os = require("node:os");
-const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 const { test } = require("node:test");
 const { isAuthorizedMainAppEvent } = require("./ipc-security");
 
-const appEntryPath = path.join(os.tmpdir(), "PRISMA app", "index.html");
-
-test("authorizes the trusted main app document, including its hash route", () => {
+test("authorizes IPC from the owning app window without relying on frame URL metadata", () => {
   const mainWebContents = {};
-  const event = {
-    sender: mainWebContents,
-    senderFrame: {
-      isMainFrame: true,
-      url: `${pathToFileURL(appEntryPath).href}#store`
-    }
-  };
+  const event = { sender: mainWebContents };
 
-  assert.equal(isAuthorizedMainAppEvent(event, mainWebContents, appEntryPath), true);
+  assert.equal(isAuthorizedMainAppEvent(event, mainWebContents), true);
 });
 
-test("rejects other documents, subframes, and other web contents", () => {
+test("rejects requests from another window or before the main window exists", () => {
   const mainWebContents = {};
   const otherWebContents = {};
-  const trustedUrl = pathToFileURL(appEntryPath).href;
-  const eventFor = (sender, url, isMainFrame = true) => ({
-    sender,
-    senderFrame: { isMainFrame, url }
-  });
 
-  assert.equal(isAuthorizedMainAppEvent(eventFor(mainWebContents, "https://example.com"), mainWebContents, appEntryPath), false);
-  assert.equal(isAuthorizedMainAppEvent(eventFor(mainWebContents, trustedUrl, false), mainWebContents, appEntryPath), false);
-  assert.equal(isAuthorizedMainAppEvent(eventFor(otherWebContents, trustedUrl), mainWebContents, appEntryPath), false);
+  assert.equal(isAuthorizedMainAppEvent({ sender: otherWebContents }, mainWebContents), false);
+  assert.equal(isAuthorizedMainAppEvent({ sender: mainWebContents }, null), false);
 });

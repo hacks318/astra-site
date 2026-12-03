@@ -52,13 +52,7 @@ function isMainAppFrame(webContents, details) {
 }
 
 function requireMainAppEvent(event) {
-  if (
-    !isAuthorizedMainAppEvent(
-      event,
-      mainWindow?.webContents,
-      path.join(__dirname, "index.html")
-    )
-  ) {
+  if (!isAuthorizedMainAppEvent(event, mainWindow?.webContents)) {
     throw new Error("Solicitação do PRISMA não autorizada.");
   }
 }
