@@ -1149,18 +1149,6 @@ ipcMain.handle("browser:apps:list", (event) => {
   return getInstalledBrowserApps();
 });
 
-ipcMain.handle("store:catalog", async (event) => {
-  requireMainAppEvent(event);
-  return loadAppStoreCatalog();
-});
-
-ipcMain.handle("store:app:download", async (event, appId) => {
-  requireMainAppEvent(event);
-  const installedApp = await downloadAndInstallStoreApp(String(appId || ""));
-  mainWindow?.webContents.send("store:app-installed", installedApp);
-  return installedApp;
-});
-
 ipcMain.handle("windows-apps:search", (event, query) => {
   requireMainAppEvent(event);
   return getWindowsAppManager().search(query);

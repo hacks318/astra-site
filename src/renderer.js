@@ -283,44 +283,13 @@ async function renderStore(root) {
       <div class="store-grid" id="windows-store-library"></div>
       <h3 class="store-section-title">Atividade recente</h3>
       <div class="store-operations" id="windows-store-operations"></div>
-      <section class="store-web-section">
-        <header class="store-header">
-          <div><p class="start-label">ATALHOS WEB</p><h2>Apps web</h2><p>Esses atalhos abrem sites dentro do PRISMA; não são programas Windows.</p></div>
-          <button class="secondary-button" id="store-open-site" type="button">Abrir site da Loja</button>
-        </header>
-        <p id="store-status" role="status" aria-live="polite">Carregando catálogo web...</p>
-        <div class="store-grid" id="store-apps"></div>
-      </section>
     </div>`;
 
   const windowsStatus = $("#windows-store-status", root);
   const windowsResults = $("#windows-store-results", root);
   const windowsLibrary = $("#windows-store-library", root);
   const windowsOperations = $("#windows-store-operations", root);
-  const webStatus = $("#store-status", root);
-  const webGrid = $("#store-apps", root);
   const info = windows.get("store");
-  $("#store-open-site", root).addEventListener("click", () => {
-    openApp("browser");
-    const browserWindow = windows.get("browser");
-    const address = $("#browser-address", browserWindow?.content);
-    if (address) {
-      address.value = "https://hacks318.github.io/astra-site/site/store/";
-      $("#browser-form", browserWindow.content).requestSubmit();
-    }
-  });
-
-  if (info) {
-    info.cleanup = prisma.onStoreAppInstalled((app) => {
-      registerInstalledBrowserApp(app);
-      for (const button of $$("[data-store-url]", webGrid)) {
-        if (button.dataset.storeUrl === app.url) {
-          button.disabled = true;
-          button.textContent = "Instalado";
-        }
-      }
-    });
-  }
 
   function renderOperations(operations) {
     windowsOperations.replaceChildren();
@@ -503,55 +472,10 @@ async function renderStore(root) {
   }
 
   try {
-    const [appsResult, catalogResult] = await Promise.allSettled([
-      refreshWindowsLibrary(),
-      Promise.all([prisma.getAppStoreCatalog(), prisma.listBrowserApps()])
-    ]);
-    if (appsResult.status === "rejected") {
-      windowsStatus.textContent = `Gerenciador Windows indisponível: ${appsResult.reason.message}`;
-    } else {
-      windowsStatus.textContent = "Gerenciador Windows pronto. Instalações só começam após confirmação.";
-    }
-    if (catalogResult.status === "rejected") throw catalogResult.reason;
-    const [catalog, installedApps] = catalogResult.value;
-    const installedUrls = new Set(installedApps.map((app) => app.url));
-    webGrid.replaceChildren();
-    for (const app of catalog) {
-      const card = document.createElement("article");
-      card.className = "store-card";
-      const category = document.createElement("small");
-      category.textContent = app.category;
-      const title = document.createElement("h3");
-      title.textContent = app.name;
-      const description = document.createElement("p");
-      description.textContent = app.description;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "primary-button";
-      button.dataset.storeUrl = app.url;
-      button.disabled = installedUrls.has(app.url);
-      button.textContent = button.disabled ? "Instalado" : "Baixar e instalar";
-      button.addEventListener("click", async () => {
-        button.disabled = true;
-        button.textContent = "Baixando...";
-        webStatus.textContent = `Baixando e instalando ${app.name}...`;
-        try {
-          const installedApp = await prisma.downloadStoreApp(app.id);
-          registerInstalledBrowserApp(installedApp);
-          button.textContent = "Instalado";
-          webStatus.textContent = `${app.name} instalado. O atalho já está na tela inicial.`;
-        } catch (error) {
-          button.disabled = false;
-          button.textContent = "Tentar novamente";
-          webStatus.textContent = `Não foi possível instalar ${app.name}: ${error.message}`;
-        }
-      });
-      card.append(category, title, description, button);
-      webGrid.append(card);
-    }
-    webStatus.textContent = `${catalog.length} atalhos web disponíveis.`;
+    await refreshWindowsLibrary();
+    windowsStatus.textContent = "WinGet pronto. Pesquise e instale programas Windows reais; cada instalação exige confirmação.";
   } catch (error) {
-    webStatus.textContent = `Não foi possível carregar a Loja PRISMA: ${error.message}`;
+    windowsStatus.textContent = `Gerenciador Windows indisponível: ${error.message}`;
   }
 }
 

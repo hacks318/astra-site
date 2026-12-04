@@ -33,8 +33,6 @@ contextBridge.exposeInMainWorld("prisma", {
   installBrowserApp: (input) => ipcRenderer.invoke("browser:apps:install", input),
   removeBrowserApp: (appId) => ipcRenderer.invoke("browser:apps:remove", appId),
   listBrowserDownloads: () => ipcRenderer.invoke("browser:downloads:list"),
-  getAppStoreCatalog: () => ipcRenderer.invoke("store:catalog"),
-  downloadStoreApp: (appId) => ipcRenderer.invoke("store:app:download", appId),
   searchWindowsApps: (query) => ipcRenderer.invoke("windows-apps:search", query),
   getWindowsAppDetails: (packageId) => ipcRenderer.invoke("windows-apps:details", packageId),
   listWindowsApps: () => ipcRenderer.invoke("windows-apps:library"),
