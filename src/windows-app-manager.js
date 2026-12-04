@@ -7,7 +7,47 @@ const { DatabaseSync } = require("node:sqlite");
 const PACKAGE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,199}$/;
 const OUTPUT_LIMIT = 1024 * 1024;
 const PACKAGE_SOURCE = "winget";
-const OFFICIAL_WINGET_SOURCE_URL = "https://cdn.winget.microsoft.com/cache";
+const PACKAGE_SOURCES = Object.freeze({
+  msstore: {
+    name: "msstore",
+    argument: "https://storeedgefd.dsx.mp.microsoft.com/v9.0",
+    type: "Microsoft.Rest",
+    label: "Microsoft Store"
+  },
+  winget: {
+    name: "winget",
+    argument: "https://cdn.winget.microsoft.com/cache",
+    type: "Microsoft.PreIndexed.Package",
+    label: "WinGet"
+  }
+});
+
+function validatePackageSource(value = PACKAGE_SOURCE) {
+  const source = String(value || "").trim().toLocaleLowerCase("en-US");
+  if (!Object.hasOwn(PACKAGE_SOURCES, source)) {
+    throw new Error("A fonte do pacote não é permitida.");
+  }
+  return source;
+}
+
+function createManagedAppsTable(database) {
+  database.exec(`
+    CREATE TABLE managed_apps (
+      package_id TEXT NOT NULL,
+      source TEXT NOT NULL,
+      name TEXT NOT NULL,
+      publisher TEXT NOT NULL,
+      latest_version TEXT NOT NULL DEFAULT '',
+      installed_version TEXT NOT NULL DEFAULT '',
+      installer_url TEXT NOT NULL DEFAULT '',
+      installer_sha256 TEXT NOT NULL DEFAULT '',
+      state TEXT NOT NULL CHECK(state IN ('available', 'installing', 'installed', 'updating', 'uninstalling', 'uninstalled', 'failed')),
+      last_error TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (source, package_id)
+    );
+  `);
+}
 
 function validatePackageId(value) {
   const packageId = String(value || "").trim();
@@ -80,13 +120,37 @@ function readWingetColumn(output, labels) {
   return match?.[1]?.trim() || "";
 }
 
-function parseWingetSource(output) {
-  return {
+function parseWingetSource(output, expectedName = "") {
+  const parsed = {
     name: readWingetColumn(output, ["Nome", "Name"]),
     type: readWingetColumn(output, ["Digitar", "Type"]),
     argument: readWingetColumn(output, ["Argumento", "Argument"]),
     trustLevel: readWingetColumn(output, ["Nível de Confiança", "Trust Level"])
   };
+  if (
+    !expectedName ||
+    (parsed.name.toLocaleLowerCase("en-US") === expectedName && parsed.argument && parsed.type)
+  ) {
+    return parsed;
+  }
+
+  const escapedName = expectedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rowPattern = new RegExp(
+    `^\\s*${escapedName}\\s{2,}(\\S+)\\s{2,}(\\S+)(?:\\s{2,}(.*))?\\s*$`,
+    "i"
+  );
+  for (const line of cleanCommandOutput(output).split("\n")) {
+    const match = line.match(rowPattern);
+    if (match) {
+      return {
+        name: expectedName,
+        argument: match[1],
+        type: match[2],
+        trustLevel: match[3] || ""
+      };
+    }
+  }
+  return parsed;
 }
 
 function parseWingetDetails(output, expectedPackageId) {
@@ -147,24 +211,45 @@ class WindowsAppManager {
     const databaseDirectory = path.join(userDataPath, "Prisma");
     fs.mkdirSync(databaseDirectory, { recursive: true });
     this.database = new DatabaseSync(path.join(databaseDirectory, "apps.sqlite"));
+    this.database.exec("PRAGMA journal_mode = WAL;");
+    const managedAppColumns = this.database.prepare("PRAGMA table_info(managed_apps)").all();
+    if (!managedAppColumns.length) {
+      createManagedAppsTable(this.database);
+    } else {
+      const primaryKeyColumns = managedAppColumns
+        .filter((column) => column.pk > 0)
+        .sort((left, right) => left.pk - right.pk)
+        .map((column) => column.name);
+      if (primaryKeyColumns.join(",") !== "source,package_id") {
+        this.database.exec("BEGIN IMMEDIATE");
+        try {
+          this.database.exec("ALTER TABLE managed_apps RENAME TO managed_apps_legacy;");
+          createManagedAppsTable(this.database);
+          this.database.exec(`
+            INSERT INTO managed_apps (
+              package_id, source, name, publisher, latest_version,
+              installed_version, installer_url, installer_sha256, state,
+              last_error, updated_at
+            )
+            SELECT
+              package_id, source, name, publisher, latest_version,
+              installed_version, installer_url, installer_sha256, state,
+              last_error, updated_at
+            FROM managed_apps_legacy;
+            DROP TABLE managed_apps_legacy;
+          `);
+          this.database.exec("COMMIT");
+        } catch (error) {
+          this.database.exec("ROLLBACK");
+          throw error;
+        }
+      }
+    }
     this.database.exec(`
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS managed_apps (
-        package_id TEXT PRIMARY KEY,
-        source TEXT NOT NULL,
-        name TEXT NOT NULL,
-        publisher TEXT NOT NULL,
-        latest_version TEXT NOT NULL DEFAULT '',
-        installed_version TEXT NOT NULL DEFAULT '',
-        installer_url TEXT NOT NULL DEFAULT '',
-        installer_sha256 TEXT NOT NULL DEFAULT '',
-        state TEXT NOT NULL CHECK(state IN ('available', 'installing', 'installed', 'updating', 'uninstalling', 'uninstalled', 'failed')),
-        last_error TEXT NOT NULL DEFAULT '',
-        updated_at TEXT NOT NULL
-      );
       CREATE TABLE IF NOT EXISTS app_operations (
         id TEXT PRIMARY KEY,
         package_id TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'winget',
         action TEXT NOT NULL CHECK(action IN ('install', 'update', 'uninstall')),
         state TEXT NOT NULL CHECK(state IN ('running', 'completed', 'failed', 'cancelled')),
         progress INTEGER,
@@ -172,6 +257,12 @@ class WindowsAppManager {
         started_at TEXT NOT NULL,
         finished_at TEXT
       );
+    `);
+    const operationColumns = this.database.prepare("PRAGMA table_info(app_operations)").all();
+    if (!operationColumns.some((column) => column.name === "source")) {
+      this.database.exec("ALTER TABLE app_operations ADD COLUMN source TEXT NOT NULL DEFAULT 'winget';");
+    }
+    this.database.exec(`
       CREATE INDEX IF NOT EXISTS app_operations_started
         ON app_operations(started_at DESC);
     `);
@@ -198,48 +289,52 @@ class WindowsAppManager {
         SET state = 'failed', progress = NULL, message = ?, finished_at = ?
         WHERE id = ?
       `).run(interruptedMessage, new Date().toISOString(), operation.id);
-      this.setAppState(operation.packageId, "failed", interruptedMessage);
+      this.setAppState(operation.packageId, operation.source, "failed", interruptedMessage);
     }
     this.activeOperations.clear();
     this.database.close();
   }
 
-  async search(query) {
+  async search(query, sourceValue = PACKAGE_SOURCE) {
     const normalizedQuery = String(query || "").trim();
     if (!normalizedQuery || normalizedQuery.length > 100 || /^[\-\u0000-\u001f]/.test(normalizedQuery)) {
       throw new Error("Digite uma pesquisa de até 100 caracteres.");
     }
-    await this.verifyWingetSource();
+    const source = validatePackageSource(sourceValue);
+    await this.verifyPackageSource(source);
     const output = await this.runWinget([
       "search",
       "--query",
       normalizedQuery,
       "--source",
-      PACKAGE_SOURCE,
+      source,
       "--count",
       "50",
       "--disable-interactivity"
     ]);
-    return parseWingetRows(output).map((entry) => ({ ...entry, source: PACKAGE_SOURCE }));
+    return parseWingetRows(output).map((entry) => ({ ...entry, source }));
   }
 
-  async details(value) {
-    const packageId = validatePackageId(value);
-    await this.verifyWingetSource();
+  async details(value, sourceValue = PACKAGE_SOURCE) {
+    const packageId = validatePackageId(typeof value === "object" ? value?.packageId : value);
+    const source = validatePackageSource(
+      typeof value === "object" ? value?.source : sourceValue
+    );
+    await this.verifyPackageSource(source);
     const output = await this.runWinget([
       "show",
       "--id",
       packageId,
       "--exact",
       "--source",
-      PACKAGE_SOURCE,
+      source,
       "--disable-interactivity"
     ]);
     const details = parseWingetDetails(output, packageId);
     if (!details.publisher) {
       throw new Error("O catálogo não informa o publicador deste pacote.");
     }
-    return { ...details, source: PACKAGE_SOURCE };
+    return { ...details, source };
   }
 
   listManagedApps() {
@@ -257,7 +352,7 @@ class WindowsAppManager {
   listOperations() {
     return this.database.prepare(`
       SELECT id, package_id AS packageId, action, state, progress, message,
-        started_at AS startedAt, finished_at AS finishedAt
+        source, started_at AS startedAt, finished_at AS finishedAt
       FROM app_operations
       ORDER BY started_at DESC
       LIMIT 50
@@ -266,7 +361,8 @@ class WindowsAppManager {
 
   async startInstall(details) {
     const packageId = validatePackageId(details?.packageId);
-    const trustedDetails = await this.details(packageId);
+    const source = validatePackageSource(details?.source);
+    const trustedDetails = await this.details({ packageId, source });
     if (trustedDetails.publisher !== String(details.publisher || "")) {
       throw new Error("O publicador do pacote mudou desde a confirmação. Revise os detalhes e tente novamente.");
     }
@@ -275,46 +371,50 @@ class WindowsAppManager {
   }
 
   async startUpdate(value) {
-    const packageId = validatePackageId(value);
-    const current = this.getManagedApp(packageId);
+    const packageId = validatePackageId(typeof value === "object" ? value?.packageId : value);
+    const source = validatePackageSource(typeof value === "object" ? value?.source : PACKAGE_SOURCE);
+    const current = this.getManagedApp(packageId, source);
     if (!current || current.state !== "installed") {
       throw new Error("Este pacote não está registrado como instalado pelo PRISMA.");
     }
-    const details = await this.details(packageId);
+    const details = await this.details({ packageId, source });
     this.upsertApp(details, "updating");
     return this.startOperation("update", details);
   }
 
   startUninstall(value) {
-    const packageId = validatePackageId(value);
-    const current = this.getManagedApp(packageId);
+    const packageId = validatePackageId(typeof value === "object" ? value?.packageId : value);
+    const source = validatePackageSource(typeof value === "object" ? value?.source : PACKAGE_SOURCE);
+    const current = this.getManagedApp(packageId, source);
     if (!current || current.state !== "installed") {
       throw new Error("Este pacote não está registrado como instalado pelo PRISMA.");
     }
     this.upsertApp(current, "uninstalling");
-    return this.verifyWingetSource()
+    return this.verifyPackageSource(source)
       .then(() => this.startOperation("uninstall", current))
       .catch((error) => {
-        this.setAppState(packageId, "failed", error.message);
+        this.setAppState(packageId, source, "failed", error.message);
         throw error;
       });
   }
 
-  async verifyWingetSource() {
+  async verifyPackageSource(sourceValue = PACKAGE_SOURCE) {
+    const sourceName = validatePackageSource(sourceValue);
+    const expected = PACKAGE_SOURCES[sourceName];
     const output = await this.runWinget([
       "source",
       "list",
       "--name",
-      PACKAGE_SOURCE,
+      sourceName,
       "--disable-interactivity"
     ]);
-    const source = parseWingetSource(output);
+    const source = parseWingetSource(output, expected.name);
     if (
-      source.name.toLocaleLowerCase("en-US") !== PACKAGE_SOURCE ||
-      source.argument !== OFFICIAL_WINGET_SOURCE_URL ||
-      source.type !== "Microsoft.PreIndexed.Package"
+      source.name.toLocaleLowerCase("en-US") !== expected.name ||
+      source.argument !== expected.argument ||
+      source.type !== expected.type
     ) {
-      throw new Error("A fonte WinGet não corresponde ao repositório oficial esperado; nenhuma operação foi executada.");
+      throw new Error(`A fonte ${expected.label} não corresponde ao serviço oficial esperado; nenhuma operação foi executada.`);
     }
     return source;
   }
@@ -365,11 +465,14 @@ class WindowsAppManager {
 
   startOperation(action, appDetails) {
     const packageId = validatePackageId(appDetails.packageId);
-    const duplicate = [...this.activeOperations.values()].find((entry) => entry.packageId === packageId);
+    const source = validatePackageSource(appDetails.source);
+    const duplicate = [...this.activeOperations.values()].find(
+      (entry) => entry.packageId === packageId && entry.source === source
+    );
     if (duplicate) throw new Error("Já existe uma operação ativa para este aplicativo.");
 
     const operationId = randomUUID();
-    const args = this.createOperationArgs(action, packageId);
+    const args = this.createOperationArgs(action, packageId, source);
     const startedAt = new Date().toISOString();
     let child;
     try {
@@ -380,13 +483,14 @@ class WindowsAppManager {
         env: { ...process.env, NO_COLOR: "1" }
       });
     } catch (error) {
-      this.setAppState(packageId, "failed", error.message);
+      this.setAppState(packageId, source, "failed", error.message);
       throw new Error(`Não foi possível iniciar o WinGet: ${error.message}`);
     }
 
     const operation = {
       id: operationId,
       packageId,
+      source,
       action,
       child,
       output: "",
@@ -394,9 +498,9 @@ class WindowsAppManager {
     };
     this.activeOperations.set(operationId, operation);
     this.database.prepare(`
-      INSERT INTO app_operations (id, package_id, action, state, progress, message, started_at)
-      VALUES (?, ?, ?, 'running', 0, 'Iniciando WinGet...', ?)
-    `).run(operationId, packageId, action, startedAt);
+      INSERT INTO app_operations (id, package_id, source, action, state, progress, message, started_at)
+      VALUES (?, ?, ?, ?, 'running', 0, 'Iniciando WinGet...', ?)
+    `).run(operationId, packageId, source, action, startedAt);
     this.emitOperation(operation, "running", 0, "Iniciando WinGet...");
 
     const appendOutput = (chunk) => {
@@ -413,16 +517,17 @@ class WindowsAppManager {
     child.once("close", (code) => {
       void this.finishOperation(operation, code, null);
     });
-    return { id: operationId, packageId, action, state: "running" };
+    return { id: operationId, packageId, source, action, state: "running" };
   }
 
-  createOperationArgs(action, packageId) {
+  createOperationArgs(action, packageId, sourceValue = PACKAGE_SOURCE) {
+    const source = validatePackageSource(sourceValue);
     const baseArgs = [
       "--id",
       packageId,
       "--exact",
       "--source",
-      PACKAGE_SOURCE,
+      source,
       "--disable-interactivity"
     ];
     if (action === "install") {
@@ -448,34 +553,34 @@ class WindowsAppManager {
       if (operation.cancelRequested) {
         state = "cancelled";
         message = "Operação cancelada pelo usuário.";
-        this.setAppState(operation.packageId, "failed", message);
+        this.setAppState(operation.packageId, operation.source, "failed", message);
       } else if (processError) {
-        this.setAppState(operation.packageId, "failed", message);
+        this.setAppState(operation.packageId, operation.source, "failed", message);
       } else if (exitCode !== 0) {
         message = `O WinGet encerrou com código ${exitCode}.`;
-        this.setAppState(operation.packageId, "failed", message);
+        this.setAppState(operation.packageId, operation.source, "failed", message);
       } else {
-        const installedApp = await this.verifyPackageInstalled(operation.packageId);
+        const installedApp = await this.verifyPackageInstalled(operation.packageId, operation.source);
         if (this.closed) return;
         const targetState = operation.action === "uninstall" ? "uninstalled" : "installed";
         if (operation.action === "uninstall" ? installedApp : !installedApp) {
           message = operation.action === "uninstall"
             ? "O WinGet terminou, mas o pacote ainda aparece instalado."
             : "O WinGet terminou, mas não foi possível confirmar a instalação no Windows.";
-          this.setAppState(operation.packageId, "failed", message);
+          this.setAppState(operation.packageId, operation.source, "failed", message);
         } else {
           state = "completed";
           progress = 100;
           message = operation.action === "uninstall"
             ? "Desinstalação confirmada pelo WinGet."
             : "Instalação confirmada pelo WinGet.";
-          this.setAppState(operation.packageId, targetState, "", installedApp?.version || "");
+          this.setAppState(operation.packageId, operation.source, targetState, "", installedApp?.version || "");
         }
       }
     } catch (error) {
       if (this.closed) return;
       message = `Não foi possível confirmar o estado final: ${error.message}`;
-      this.setAppState(operation.packageId, "failed", message);
+      this.setAppState(operation.packageId, operation.source, "failed", message);
     }
 
     const finishedAt = new Date().toISOString();
@@ -488,18 +593,20 @@ class WindowsAppManager {
     this.onEvent({
       type: "library-changed",
       operationId: operation.id,
-      packageId: operation.packageId
+      packageId: operation.packageId,
+      source: operation.source
     });
   }
 
-  async verifyPackageInstalled(packageId) {
+  async verifyPackageInstalled(packageId, sourceValue = PACKAGE_SOURCE) {
+    const source = validatePackageSource(sourceValue);
     const output = await this.runWinget([
       "list",
       "--id",
       packageId,
       "--exact",
       "--source",
-      PACKAGE_SOURCE,
+      source,
       "--disable-interactivity"
     ]);
     return parseWingetInstalledPackage(output, packageId);
@@ -512,7 +619,7 @@ class WindowsAppManager {
         package_id, source, name, publisher, latest_version, installer_url,
         installer_sha256, state, last_error, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)
-      ON CONFLICT(package_id) DO UPDATE SET
+      ON CONFLICT(source, package_id) DO UPDATE SET
         source = excluded.source,
         name = excluded.name,
         publisher = excluded.publisher,
@@ -535,29 +642,37 @@ class WindowsAppManager {
     );
   }
 
-  setAppState(packageId, state, errorMessage, installedVersion) {
+  setAppState(packageId, sourceValue, state, errorMessage, installedVersion) {
+    const source = validatePackageSource(sourceValue);
     this.database.prepare(`
       UPDATE managed_apps
       SET state = ?, last_error = ?, installed_version = ?,
         updated_at = ?
-      WHERE package_id = ?
+      WHERE package_id = ? AND source = ?
     `).run(
       state,
       String(errorMessage || "").slice(0, 1000),
-      state === "installed" ? String(installedVersion || "") : state === "uninstalled" ? "" : this.getManagedApp(packageId)?.installedVersion || "",
+      state === "installed"
+        ? String(installedVersion || "")
+        : state === "uninstalled"
+          ? ""
+          : this.getManagedApp(packageId, source)?.installedVersion || "",
       new Date().toISOString(),
-      packageId
+      packageId,
+      source
     );
   }
 
-  getManagedApp(packageId) {
+  getManagedApp(packageId, sourceValue = PACKAGE_SOURCE) {
+    const source = validatePackageSource(sourceValue);
     return this.database.prepare(`
       SELECT package_id AS packageId, source, name, publisher,
         latest_version AS latestVersion, installed_version AS installedVersion,
         installer_url AS installerUrl, installer_sha256 AS installerSha256,
         state, last_error AS lastError, updated_at AS updatedAt
-      FROM managed_apps WHERE package_id = ?
-    `).get(packageId);
+      FROM managed_apps
+      WHERE package_id = ? AND source = ?
+    `).get(packageId, source);
   }
 
   emitOperation(operation, state, progress, message) {
@@ -571,6 +686,7 @@ class WindowsAppManager {
       operation: {
         id: operation.id,
         packageId: operation.packageId,
+        source: operation.source,
         action: operation.action,
         state,
         progress,
@@ -581,7 +697,7 @@ class WindowsAppManager {
 }
 
 module.exports = {
-  OFFICIAL_WINGET_SOURCE_URL,
+  PACKAGE_SOURCES,
   PACKAGE_SOURCE,
   WindowsAppManager,
   parseProgress,
@@ -589,5 +705,6 @@ module.exports = {
   parseWingetInstalledPackage,
   parseWingetRows,
   parseWingetSource,
-  validatePackageId
+  validatePackageId,
+  validatePackageSource
 };

@@ -117,7 +117,7 @@ async function loadInstalledWindowsApps() {
         button.addEventListener("click", async () => {
           button.disabled = true;
           try {
-            await prisma.openWindowsApp(app.packageId);
+            await prisma.openWindowsApp(app.packageId, app.source);
             status.textContent = `${app.name} foi aberto no Windows.`;
             status.hidden = false;
           } catch (error) {
@@ -273,10 +273,10 @@ async function renderStore(root) {
   root.innerHTML = `
     <div class="app-main store-main">
       <header class="store-header">
-        <div><p class="start-label">GERENCIADOR WINDOWS</p><h2>PRISMA STORE</h2><p>Pesquise no catálogo WinGet e gerencie aplicativos Windows reais. A instalação afeta este Windows, não um ambiente isolado.</p></div>
+        <div><p class="start-label">LOJA OFICIAL DE APLICATIVOS</p><h2>PRISMA STORE</h2><p>Pesquise na Microsoft Store ou no catálogo WinGet e instale programas reais no Windows.</p></div>
       </header>
-      <p class="store-notice">WinGet utiliza a fonte oficial configurada no Windows. Confira o publicador e a versão antes de instalar. O instalador pode solicitar a autorização do Windows; o PRISMA não ignora avisos nem concede privilégios administrativos.</p>
-      <form class="store-search" id="windows-store-search"><input class="text-input" id="windows-store-query" type="search" maxlength="100" placeholder="Pesquisar aplicativos Windows" aria-label="Pesquisar aplicativos Windows" required /><button class="primary-button" type="submit">Pesquisar</button></form>
+      <p class="store-notice">A fonte Microsoft Store usa o catálogo oficial da Microsoft; WinGet é uma fonte separada de programas Windows. Confira o publicador e a versão antes de instalar. O PRISMA não ignora avisos nem concede privilégios administrativos.</p>
+      <form class="store-search" id="windows-store-search"><select class="text-input" id="windows-store-source" aria-label="Fonte de aplicativos"><option value="msstore">Microsoft Store</option><option value="winget">WinGet</option></select><input class="text-input" id="windows-store-query" type="search" maxlength="100" placeholder="Pesquisar programas para Windows" aria-label="Pesquisar programas para Windows" required /><button class="primary-button" type="submit">Pesquisar</button></form>
       <p id="windows-store-status" role="status" aria-live="polite">Preparando gerenciador Windows...</p>
       <div class="store-grid" id="windows-store-results"></div>
       <h3 class="store-section-title">Biblioteca Windows</h3>
@@ -289,7 +289,9 @@ async function renderStore(root) {
   const windowsResults = $("#windows-store-results", root);
   const windowsLibrary = $("#windows-store-library", root);
   const windowsOperations = $("#windows-store-operations", root);
+  const sourceSelect = $("#windows-store-source", root);
   const info = windows.get("store");
+  const sourceLabel = (source) => source === "msstore" ? "Microsoft Store" : "WinGet";
 
   function renderOperations(operations) {
     windowsOperations.replaceChildren();
@@ -301,7 +303,7 @@ async function renderStore(root) {
       const item = document.createElement("div");
       item.className = "store-operation";
       const title = document.createElement("strong");
-      title.textContent = `${operation.packageId} · ${operation.action}`;
+      title.textContent = `${operation.packageId} · ${sourceLabel(operation.source)} · ${operation.action}`;
       const summary = document.createElement("small");
       summary.textContent = `${operation.state}${operation.progress === null ? "" : ` · ${operation.progress}%`} · ${operation.message}`;
       item.append(title, summary);
@@ -324,7 +326,7 @@ async function renderStore(root) {
       const title = document.createElement("h3");
       title.textContent = app.name;
       const metadata = document.createElement("p");
-      metadata.textContent = `${app.publisher} · ${app.state}${app.installedVersion ? ` · versão ${app.installedVersion}` : ""}${app.lastError ? ` · ${app.lastError}` : ""}`;
+      metadata.textContent = `${app.publisher} · ${sourceLabel(app.source)} · ${app.state}${app.installedVersion ? ` · versão ${app.installedVersion}` : ""}${app.lastError ? ` · ${app.lastError}` : ""}`;
       const actions = document.createElement("div");
       actions.className = "store-actions";
       const addAction = (label, action, confirmMessage) => {
@@ -353,11 +355,11 @@ async function renderStore(root) {
         actions.append(button);
       };
       if (app.state === "installed") {
-        if (app.canOpen) addAction("Abrir", () => prisma.openWindowsApp(app.packageId));
-        addAction("Atualizar", () => prisma.updateWindowsApp(app.packageId),
-          `Solicitar ao WinGet a atualização de ${app.name} (${app.packageId}) no Windows?`);
-        addAction("Desinstalar", () => prisma.uninstallWindowsApp(app.packageId),
-          `Solicitar ao WinGet a desinstalação de ${app.name} (${app.packageId}) do Windows?`);
+        if (app.canOpen) addAction("Abrir", () => prisma.openWindowsApp(app.packageId, app.source));
+        addAction("Atualizar", () => prisma.updateWindowsApp(app.packageId, app.source),
+          `Solicitar a atualização de ${app.name} (${app.packageId}) via ${sourceLabel(app.source)}?`);
+        addAction("Desinstalar", () => prisma.uninstallWindowsApp(app.packageId, app.source),
+          `Solicitar a desinstalação de ${app.name} (${app.packageId}) via ${sourceLabel(app.source)}?`);
       } else {
         const state = document.createElement("small");
         state.textContent = app.state === "failed" ? "A operação anterior falhou. Consulte a atividade." : "A instalação não foi confirmada pelo Windows.";
@@ -369,23 +371,23 @@ async function renderStore(root) {
     renderOperations(operations);
   }
 
-  async function searchWindowsApps(query) {
-    windowsStatus.textContent = `Pesquisando "${query}" na fonte WinGet...`;
+  async function searchWindowsApps(query, source) {
+    windowsStatus.textContent = `Pesquisando "${query}" na ${sourceLabel(source)}...`;
     windowsResults.replaceChildren();
     try {
-      const results = await prisma.searchWindowsApps(query);
+      const results = await prisma.searchWindowsApps(query, source);
       if (!results.length) {
         windowsStatus.textContent = "Nenhum pacote apareceu na saída do WinGet para esta pesquisa.";
         return;
       }
-      windowsStatus.textContent = `${results.length} resultado(s). Abra os detalhes para revisar o publicador e a versão.`;
+      windowsStatus.textContent = `${results.length} resultado(s) da ${sourceLabel(source)}. Abra os detalhes para revisar o publicador e a versão.`;
       for (const result of results) {
         const card = document.createElement("article");
         card.className = "store-card";
         const title = document.createElement("h3");
         title.textContent = result.name;
         const metadata = document.createElement("p");
-        metadata.textContent = `${result.packageId} · versão ${result.version} · fonte ${result.source}`;
+        metadata.textContent = `${result.packageId} · versão ${result.version} · ${sourceLabel(result.source)}`;
         const details = document.createElement("div");
         const button = document.createElement("button");
         button.type = "button";
@@ -395,28 +397,29 @@ async function renderStore(root) {
           button.disabled = true;
           details.textContent = "Carregando detalhes oficiais...";
           try {
-            const app = await prisma.getWindowsAppDetails(result.packageId);
+            const app = await prisma.getWindowsAppDetails(result.packageId, result.source);
             details.replaceChildren();
             const detailText = document.createElement("p");
-            detailText.textContent = `Publicador: ${app.publisher} · Versão: ${app.version} · Tipo: ${app.installerType || "informação indisponível"} · Origem: ${app.installerUrl || "URL não informada"} · SHA-256: ${app.installerSha256 || "não informado"}`;
+            detailText.textContent = `Fonte: ${sourceLabel(app.source)} · Publicador: ${app.publisher} · Versão: ${app.version} · Tipo: ${app.installerType || "informação indisponível"} · Origem: ${app.installerUrl || "gerenciada pela fonte"} · SHA-256: ${app.installerSha256 || "não informado"}`;
             const installButton = document.createElement("button");
             installButton.type = "button";
             installButton.className = "primary-button";
             installButton.textContent = "Instalar no Windows";
             installButton.addEventListener("click", async () => {
               const confirmation = [
-                `Instalar ${app.name} no Windows?`,
+                `Instalar ${app.name} no Windows pela ${sourceLabel(app.source)}?`,
+                `Fonte: ${sourceLabel(app.source)}`,
                 `Publicador: ${app.publisher}`,
                 `Versão: ${app.version}`,
                 `Pacote: ${app.packageId}`,
                 `Instalador: ${app.installerUrl || "origem gerenciada pelo WinGet"}`,
                 `SHA-256: ${app.installerSha256 || "não informado"}`,
                 "",
-                "Isso instalará o programa no Windows, fora do ambiente do PRISMA. O Windows ainda pode pedir autorização."
+                "Isso instala o programa no Windows; não em um ambiente isolado do PRISMA. O Windows ainda pode pedir autorização."
               ].join("\\n");
               if (!window.confirm(confirmation)) return;
               installButton.disabled = true;
-              windowsStatus.textContent = `Solicitando instalação de ${app.name} ao WinGet...`;
+              windowsStatus.textContent = `Solicitando instalação de ${app.name} à ${sourceLabel(app.source)}...`;
               try {
                 const operation = await prisma.installWindowsApp(app);
                 windowsStatus.textContent = `Instalação iniciada (operação ${operation.id}).`;
@@ -444,7 +447,7 @@ async function renderStore(root) {
   $("#windows-store-search", root).addEventListener("submit", (event) => {
     event.preventDefault();
     const query = $("#windows-store-query", root).value.trim();
-    if (query) searchWindowsApps(query);
+    if (query) searchWindowsApps(query, sourceSelect.value);
   });
 
   if (info) {
@@ -473,7 +476,7 @@ async function renderStore(root) {
 
   try {
     await refreshWindowsLibrary();
-    windowsStatus.textContent = "WinGet pronto. Pesquise e instale programas Windows reais; cada instalação exige confirmação.";
+    windowsStatus.textContent = "PRISMA STORE pronta. Escolha Microsoft Store ou WinGet e pesquise programas Windows reais.";
   } catch (error) {
     windowsStatus.textContent = `Gerenciador Windows indisponível: ${error.message}`;
   }

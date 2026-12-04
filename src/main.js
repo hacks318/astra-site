@@ -1149,14 +1149,14 @@ ipcMain.handle("browser:apps:list", (event) => {
   return getInstalledBrowserApps();
 });
 
-ipcMain.handle("windows-apps:search", (event, query) => {
+ipcMain.handle("windows-apps:search", (event, input) => {
   requireMainAppEvent(event);
-  return getWindowsAppManager().search(query);
+  return getWindowsAppManager().search(input?.query, input?.source);
 });
 
-ipcMain.handle("windows-apps:details", (event, packageId) => {
+ipcMain.handle("windows-apps:details", (event, input) => {
   requireMainAppEvent(event);
-  return getWindowsAppManager().details(packageId);
+  return getWindowsAppManager().details(input);
 });
 
 ipcMain.handle("windows-apps:library", async (event) => {
@@ -1182,21 +1182,23 @@ ipcMain.handle("windows-apps:install", (event, details) => {
   return getWindowsAppManager().startInstall(details);
 });
 
-ipcMain.handle("windows-apps:update", (event, packageId) => {
+ipcMain.handle("windows-apps:update", (event, input) => {
   requireMainAppEvent(event);
-  return getWindowsAppManager().startUpdate(packageId);
+  return getWindowsAppManager().startUpdate(input);
 });
 
-ipcMain.handle("windows-apps:uninstall", (event, packageId) => {
+ipcMain.handle("windows-apps:uninstall", (event, input) => {
   requireMainAppEvent(event);
-  return getWindowsAppManager().startUninstall(packageId);
+  return getWindowsAppManager().startUninstall(input);
 });
 
-ipcMain.handle("windows-apps:open", async (event, packageId) => {
+ipcMain.handle("windows-apps:open", async (event, input) => {
   requireMainAppEvent(event);
+  const packageId = String(input?.packageId || "");
+  const source = String(input?.source || "");
   const manager = getWindowsAppManager();
   const managedApp = manager.listManagedApps().find(
-    (entry) => entry.packageId === String(packageId || "") && entry.state === "installed"
+    (entry) => entry.packageId === packageId && entry.source === source && entry.state === "installed"
   );
   if (!managedApp) throw new Error("O aplicativo não está confirmado como instalado pelo PRISMA.");
   const startMenuApps = await discoverWindowsApps();

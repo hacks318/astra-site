@@ -1,16 +1,20 @@
 const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
 const { test } = require("node:test");
 const {
+  PACKAGE_SOURCES,
   WindowsAppManager,
   parseProgress,
   parseWingetDetails,
   parseWingetInstalledPackage,
   parseWingetRows,
   parseWingetSource,
-  validatePackageId
+  validatePackageId,
+  validatePackageSource
 } = require("./windows-app-manager");
 
 test("parses package IDs and versions from WinGet search output", () => {
@@ -77,6 +81,93 @@ test("parses the configured WinGet source identity", () => {
   });
 });
 
+test("validates the official Microsoft Store source and rejects unknown sources", () => {
+  assert.deepEqual(PACKAGE_SOURCES.msstore, {
+    name: "msstore",
+    argument: "https://storeedgefd.dsx.mp.microsoft.com/v9.0",
+    type: "Microsoft.Rest",
+    label: "Microsoft Store"
+  });
+  assert.equal(validatePackageSource("MSSTORE"), "msstore");
+  assert.throws(() => validatePackageSource("https://example.com"));
+});
+
+test("parses the Microsoft Store source from WinGet's tabular source-list output", () => {
+  const source = parseWingetSource([
+    "Nome      Argumento                                              Tipo",
+    "-----------------------------------------------------------------------",
+    "msstore   https://storeedgefd.dsx.mp.microsoft.com/v9.0          Microsoft.Rest"
+  ].join("\n"), "msstore");
+  assert.deepEqual(source, {
+    name: "msstore",
+    argument: "https://storeedgefd.dsx.mp.microsoft.com/v9.0",
+    type: "Microsoft.Rest",
+    trustLevel: ""
+  });
+});
+
+test("searches the Microsoft Store source through WinGet after verifying its official endpoint", async (context) => {
+  if (process.platform !== "win32") {
+    context.skip("The Windows app manager is available only on Windows.");
+    return;
+  }
+  const userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), "prisma-store-search-"));
+  context.after(() => fs.rmSync(userDataPath, { recursive: true, force: true }));
+  const commands = [];
+  const spawnProcess = (_command, args) => {
+    commands.push(args);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    const output = args[0] === "source"
+      ? [
+          "Nome                        msstore",
+          "Digitar                     Microsoft.Rest",
+          "Argumento                   https://storeedgefd.dsx.mp.microsoft.com/v9.0"
+        ].join("\n")
+      : [
+          "Nome                  ID              Versão",
+          "-----------------------------------------------",
+          "Exemplo Store         9N1234567890    1.0"
+        ].join("\n");
+    process.nextTick(() => {
+      child.stdout.emit("data", Buffer.from(output));
+      child.emit("close", 0);
+    });
+    return child;
+  };
+  const manager = new WindowsAppManager({ userDataPath, spawnProcess });
+  const results = await manager.search("Exemplo", "msstore");
+  assert.deepEqual(results, [{
+    name: "Exemplo Store",
+    packageId: "9N1234567890",
+    version: "1.0",
+    match: "",
+    source: "msstore"
+  }]);
+  assert.deepEqual(commands.map((args) => args[0]), ["source", "search"]);
+  assert.equal(commands[1][commands[1].indexOf("--source") + 1], "msstore");
+  manager.close();
+});
+
+test("builds exact install, update, and removal commands for the selected source", () => {
+  const manager = Object.create(WindowsAppManager.prototype);
+  assert.deepEqual(manager.createOperationArgs("install", "9N1234567890", "msstore"), [
+    "install",
+    "--id",
+    "9N1234567890",
+    "--exact",
+    "--source",
+    "msstore",
+    "--disable-interactivity",
+    "--accept-source-agreements",
+    "--accept-package-agreements"
+  ]);
+  assert.equal(manager.createOperationArgs("update", "9N1234567890", "msstore")[5], "msstore");
+  assert.equal(manager.createOperationArgs("uninstall", "9N1234567890", "msstore")[5], "msstore");
+  assert.throws(() => manager.createOperationArgs("install", "9N1234567890", "untrusted"));
+});
+
 test("rejects package IDs that could become arbitrary command arguments", () => {
   assert.equal(validatePackageId("7zip.7zip"), "7zip.7zip");
   assert.throws(() => validatePackageId("7zip.7zip & powershell"));
@@ -96,6 +187,41 @@ test("persists the app library and marks interrupted operations for verification
   }
   const userDataPath = fs.mkdtempSync(path.join(os.tmpdir(), "prisma-app-manager-"));
   context.after(() => fs.rmSync(userDataPath, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(userDataPath, "Prisma"), { recursive: true });
+  const database = new DatabaseSync(path.join(userDataPath, "Prisma", "apps.sqlite"));
+  database.exec(`
+    CREATE TABLE managed_apps (
+      package_id TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      name TEXT NOT NULL,
+      publisher TEXT NOT NULL,
+      latest_version TEXT NOT NULL DEFAULT '',
+      installed_version TEXT NOT NULL DEFAULT '',
+      installer_url TEXT NOT NULL DEFAULT '',
+      installer_sha256 TEXT NOT NULL DEFAULT '',
+      state TEXT NOT NULL,
+      last_error TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO managed_apps (
+      package_id, source, name, publisher, latest_version,
+      installed_version, installer_url, installer_sha256, state, updated_at
+    ) VALUES (
+      '7zip.7zip', 'winget', '7-Zip', 'Igor Pavlov', '26.06',
+      '26.06', '', '', 'installed', '2026-01-01T00:00:00.000Z'
+    );
+    CREATE TABLE app_operations (
+      id TEXT PRIMARY KEY,
+      package_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      state TEXT NOT NULL,
+      progress INTEGER,
+      message TEXT NOT NULL DEFAULT '',
+      started_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+  `);
+  database.close();
   const app = {
     packageId: "7zip.7zip",
     source: "winget",
@@ -106,18 +232,22 @@ test("persists the app library and marks interrupted operations for verification
     installerSha256: "6dc822569e777d9a3ecd5ffcbc22b55600af87e6c5d9810a64e8566cf5a4af9f"
   };
   const manager = new WindowsAppManager({ userDataPath });
-  manager.upsertApp(app, "installed");
-  manager.setAppState(app.packageId, "installed", "", app.version);
+  const storeApp = { ...app, source: "msstore", name: "Store app with same ID" };
+  manager.upsertApp(storeApp, "installed");
+  manager.setAppState(app.packageId, "winget", "installed", "", app.version);
+  manager.setAppState(app.packageId, "msstore", "installed", "", app.version);
   manager.database.prepare(`
-    INSERT INTO app_operations (id, package_id, action, state, progress, message, started_at)
-    VALUES ('interrupted-op', ?, 'install', 'running', 30, 'Baixando', ?)
+    INSERT INTO app_operations (id, package_id, source, action, state, progress, message, started_at)
+    VALUES ('interrupted-op', ?, 'msstore', 'install', 'running', 30, 'Baixando', ?)
   `).run(app.packageId, new Date().toISOString());
   manager.close();
 
   const reopened = new WindowsAppManager({ userDataPath });
-  assert.equal(reopened.listManagedApps()[0].packageId, app.packageId);
-  assert.equal(reopened.listManagedApps()[0].installedVersion, app.version);
+  assert.equal(reopened.listManagedApps().length, 2);
+  assert.equal(reopened.getManagedApp(app.packageId, "winget").installedVersion, app.version);
+  assert.equal(reopened.getManagedApp(app.packageId, "msstore").name, storeApp.name);
   assert.equal(reopened.listOperations()[0].state, "failed");
+  assert.equal(reopened.listOperations()[0].source, "msstore");
   assert.match(reopened.listOperations()[0].message, /resultado/);
   reopened.close();
 });

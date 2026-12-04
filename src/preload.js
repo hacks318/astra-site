@@ -33,14 +33,14 @@ contextBridge.exposeInMainWorld("prisma", {
   installBrowserApp: (input) => ipcRenderer.invoke("browser:apps:install", input),
   removeBrowserApp: (appId) => ipcRenderer.invoke("browser:apps:remove", appId),
   listBrowserDownloads: () => ipcRenderer.invoke("browser:downloads:list"),
-  searchWindowsApps: (query) => ipcRenderer.invoke("windows-apps:search", query),
-  getWindowsAppDetails: (packageId) => ipcRenderer.invoke("windows-apps:details", packageId),
+  searchWindowsApps: (query, source) => ipcRenderer.invoke("windows-apps:search", { query, source }),
+  getWindowsAppDetails: (packageId, source) => ipcRenderer.invoke("windows-apps:details", { packageId, source }),
   listWindowsApps: () => ipcRenderer.invoke("windows-apps:library"),
   listWindowsAppOperations: () => ipcRenderer.invoke("windows-apps:operations"),
   installWindowsApp: (details) => ipcRenderer.invoke("windows-apps:install", details),
-  updateWindowsApp: (packageId) => ipcRenderer.invoke("windows-apps:update", packageId),
-  uninstallWindowsApp: (packageId) => ipcRenderer.invoke("windows-apps:uninstall", packageId),
-  openWindowsApp: (packageId) => ipcRenderer.invoke("windows-apps:open", packageId),
+  updateWindowsApp: (packageId, source) => ipcRenderer.invoke("windows-apps:update", { packageId, source }),
+  uninstallWindowsApp: (packageId, source) => ipcRenderer.invoke("windows-apps:uninstall", { packageId, source }),
+  openWindowsApp: (packageId, source) => ipcRenderer.invoke("windows-apps:open", { packageId, source }),
   onWindowsAppsEvent: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("windows-apps:event", listener);
