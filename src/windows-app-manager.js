@@ -60,19 +60,72 @@ function validatePackageId(value) {
 function cleanCommandOutput(value) {
   return String(value || "")
     .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n");
+}
+
+const WINGET_COLUMN_LABELS = new Map([
+  ["Nome", "name"], ["Name", "name"],
+  ["ID", "id"],
+  ["Versão", "version"], ["Version", "version"],
+  ["Correspondência", "match"], ["Match", "match"],
+  ["Origem", "source"], ["Source", "source"]
+]);
+
+function parseWingetHeaderColumns(line) {
+  const columns = [];
+  const pattern = /Nome|Name|ID|Versão|Version|Correspondência|Match|Origem|Source/g;
+  let match;
+  while ((match = pattern.exec(line)) !== null) {
+    const key = WINGET_COLUMN_LABELS.get(match[0]);
+    if (key && !columns.some((column) => column.key === key)) {
+      columns.push({ key, start: match.index });
+    }
+  }
+  if (!columns.some((column) => column.key === "id")) return null;
+  return columns.sort((a, b) => a.start - b.start);
 }
 
 function parseWingetRows(output) {
   const rows = [];
   let readingRows = false;
+  let columns = null;
+  let previousLine = "";
   for (const rawLine of cleanCommandOutput(output).split("\n")) {
     const line = rawLine.trimEnd();
     if (!readingRows) {
-      if (/^\s*-{5,}\s*$/.test(line)) readingRows = true;
+      if (/^\s*-{5,}\s*$/.test(line)) {
+        readingRows = true;
+        columns = parseWingetHeaderColumns(previousLine);
+      }
+      if (line.trim()) previousLine = line;
       continue;
     }
-    if (!line.trim()) continue;
+    if (!line.trim() || line.trim().startsWith("<")) continue;
+
+    // O WinGet alinha as colunas aos títulos; quando um valor ocupa a largura
+    // total da coluna sobra só um espaço entre colunas, o que quebra um
+    // split por \s{2,}. Fatiar pelas posições do cabeçalho trata os dois casos
+    // (fonte única sem coluna Origem e busca em todas as fontes com Origem).
+    if (columns) {
+      const values = {};
+      columns.forEach((column, index) => {
+        const end = columns[index + 1]?.start ?? line.length;
+        values[column.key] = line.slice(column.start, end).trim();
+      });
+      if (values.name && PACKAGE_ID_PATTERN.test(values.id || "") && values.version) {
+        const row = {
+          name: values.name,
+          packageId: values.id,
+          version: values.version,
+          match: values.match || ""
+        };
+        if (values.source) row.source = values.source.toLocaleLowerCase("en-US");
+        rows.push(row);
+        continue;
+      }
+    }
+
     const match = line.match(/^\s*(.*?)\s{2,}([A-Za-z0-9][A-Za-z0-9._+-]{0,199})\s{2,}(\S+)(?:\s{2,}(.*))?\s*$/);
     if (!match || !match[1].trim()) continue;
     rows.push({
@@ -104,18 +157,27 @@ function parseWingetInstalledPackage(output, expectedPackageId) {
   return null;
 }
 
+function wingetLabelPattern(labels) {
+  // Rótulos localizados podem vir com tabulação ou espaço inseparável entre
+  // palavras (ex.: "URL do\tFornecedor" da fonte msstore); aceitar qualquer
+  // sequência de espaços entre as palavras do rótulo.
+  return labels
+    .map((label) => String(label).trim().split(/\s+/)
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("\\s+"))
+    .join("|");
+}
+
 function readWingetField(output, labels) {
-  const escapedLabels = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const match = cleanCommandOutput(output).match(
-    new RegExp(`^\\s*(?:${escapedLabels.join("|")})\\s*:\\s*(.*?)\\s*$`, "im")
+    new RegExp(`^\\s*(?:${wingetLabelPattern(labels)})\\s*:\\s*(.*?)\\s*$`, "im")
   );
   return match?.[1]?.trim() || "";
 }
 
 function readWingetColumn(output, labels) {
-  const escapedLabels = labels.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const match = cleanCommandOutput(output).match(
-    new RegExp(`^\\s*(?:${escapedLabels.join("|")})\\s{2,}(.+?)\\s*$`, "im")
+    new RegExp(`^\\s*(?:${wingetLabelPattern(labels)})\\s{2,}(.+?)\\s*$`, "im")
   );
   return match?.[1]?.trim() || "";
 }
@@ -186,11 +248,27 @@ function parseWingetDetails(output, expectedPackageId) {
     publisher: readWingetField(cleanOutput, ["Fornecedor", "Publisher", "Autor", "Author"]),
     version: readWingetField(cleanOutput, ["Versão", "Version"]),
     installerType: readWingetField(cleanOutput, ["Tipo de instalador", "Installer Type"]),
+    storeProductId: readWingetField(cleanOutput, [
+      "Id do Produto da Microsoft Store",
+      "Microsoft Store Product ID"
+    ]),
     installerUrl,
     installerSha256: installerSha256.toLowerCase(),
     homepage,
     raw: cleanOutput.slice(0, 20_000)
   };
+}
+
+// 0x8A150014 (APPINSTALLER_CLI_ERROR_NO_MATCH_FOUND): busca sem resultados
+// ou pacote ausente na lista — tratado como vazio, não como falha.
+const WINGET_NO_MATCH_EXIT_CODE = 2316632084;
+function isWingetNoMatchError(error) {
+  return Number.isInteger(error?.exitCode) && (error.exitCode >>> 0) === WINGET_NO_MATCH_EXIT_CODE;
+}
+
+function packageSourceLabel(value) {
+  const source = String(value || "").trim().toLocaleLowerCase("en-US");
+  return PACKAGE_SOURCES[source]?.label || source;
 }
 
 function parseProgress(output) {
@@ -295,24 +373,53 @@ class WindowsAppManager {
     this.database.close();
   }
 
-  async search(query, sourceValue = PACKAGE_SOURCE) {
+  async searchInSource(normalizedQuery, source) {
+    await this.verifyPackageSource(source);
+    let output;
+    try {
+      output = await this.runWinget([
+        "search",
+        "--query",
+        normalizedQuery,
+        "--source",
+        source,
+        "--count",
+        "50",
+        "--disable-interactivity"
+      ]);
+    } catch (error) {
+      if (isWingetNoMatchError(error)) return [];
+      throw error;
+    }
+    return parseWingetRows(output).map((entry) => ({ ...entry, source }));
+  }
+
+  async search(query, sourceValue) {
     const normalizedQuery = String(query || "").trim();
     if (!normalizedQuery || normalizedQuery.length > 100 || /^[\-\u0000-\u001f]/.test(normalizedQuery)) {
       throw new Error("Digite uma pesquisa de até 100 caracteres.");
     }
-    const source = validatePackageSource(sourceValue);
-    await this.verifyPackageSource(source);
-    const output = await this.runWinget([
-      "search",
-      "--query",
-      normalizedQuery,
-      "--source",
-      source,
-      "--count",
-      "50",
-      "--disable-interactivity"
-    ]);
-    return parseWingetRows(output).map((entry) => ({ ...entry, source }));
+    if (sourceValue !== undefined && sourceValue !== null && String(sourceValue).trim() !== "") {
+      return this.searchInSource(normalizedQuery, validatePackageSource(sourceValue));
+    }
+    const results = [];
+    const seen = new Set();
+    const errors = [];
+    for (const source of [PACKAGE_SOURCE, "msstore"]) {
+      try {
+        const entries = await this.searchInSource(normalizedQuery, source);
+        for (const entry of entries) {
+          const key = `${source}:${entry.packageId.toLocaleLowerCase("en-US")}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          results.push(entry);
+        }
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (!results.length && errors.length) throw errors[0];
+    return results;
   }
 
   async details(value, sourceValue = PACKAGE_SOURCE) {
@@ -455,7 +562,10 @@ class WindowsAppManager {
         const cleanedOutput = cleanCommandOutput(output).trim();
         if (code !== 0) {
           const message = cleanedOutput.split("\n").filter(Boolean).slice(-4).join(" ");
-          reject(new Error(`O WinGet falhou (código ${code})${message ? `: ${message}` : "."}`));
+          const error = new Error(`O WinGet falhou (código ${code})${message ? `: ${message}` : "."}`);
+          error.exitCode = code;
+          error.output = cleanedOutput;
+          reject(error);
           return;
         }
         resolve(cleanedOutput);
@@ -600,15 +710,21 @@ class WindowsAppManager {
 
   async verifyPackageInstalled(packageId, sourceValue = PACKAGE_SOURCE) {
     const source = validatePackageSource(sourceValue);
-    const output = await this.runWinget([
-      "list",
-      "--id",
-      packageId,
-      "--exact",
-      "--source",
-      source,
-      "--disable-interactivity"
-    ]);
+    let output;
+    try {
+      output = await this.runWinget([
+        "list",
+        "--id",
+        packageId,
+        "--exact",
+        "--source",
+        source,
+        "--disable-interactivity"
+      ]);
+    } catch (error) {
+      if (isWingetNoMatchError(error)) return null;
+      throw error;
+    }
     return parseWingetInstalledPackage(output, packageId);
   }
 
@@ -700,6 +816,8 @@ module.exports = {
   PACKAGE_SOURCES,
   PACKAGE_SOURCE,
   WindowsAppManager,
+  isWingetNoMatchError,
+  packageSourceLabel,
   parseProgress,
   parseWingetDetails,
   parseWingetInstalledPackage,

@@ -77,6 +77,7 @@ contextBridge.exposeInMainWorld("prisma", {
     return () => ipcRenderer.removeListener("browser:download-error", listener);
   },
   getFilesHome: () => ipcRenderer.invoke("filesystem:home"),
+  getPicturesHome: () => ipcRenderer.invoke("filesystem:pictures"),
   listFiles: (directory) => ipcRenderer.invoke("filesystem:list", { path: directory }),
   fileAction: (action, input) => ipcRenderer.invoke("filesystem:action", { action, ...input }),
   sendMessage: (messages, onChunk, educationMode = false) => {

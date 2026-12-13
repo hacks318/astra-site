@@ -63,6 +63,62 @@ test("the API host serves its website from the configured site directory", async
   }
 });
 
+test("the API host serves a directory index for folders such as /store/", async () => {
+  const siteDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "astra-site-dir-"));
+  fs.mkdirSync(path.join(siteDirectory, "store"));
+  fs.writeFileSync(path.join(siteDirectory, "store", "index.html"), "<h1>Loja PRISMA</h1>");
+  const dirServer = createAstraApi({
+    databasePath: ":memory:",
+    siteDirectory,
+    fetchImpl: async () => Response.json({ models: [] })
+  });
+  await new Promise((resolve) => dirServer.listen(0, "127.0.0.1", resolve));
+  const dirUrl = `http://127.0.0.1:${dirServer.address().port}`;
+  try {
+    for (const pathname of ["/store/", "/store"]) {
+      const response = await fetch(`${dirUrl}${pathname}`);
+      assert.equal(response.status, 200, pathname);
+      assert.equal(await response.text(), "<h1>Loja PRISMA</h1>");
+    }
+  } finally {
+    await new Promise((resolve, reject) => {
+      dirServer.close((error) => error ? reject(error) : resolve());
+    });
+    fs.rmSync(siteDirectory, { recursive: true, force: true });
+  }
+});
+
+test("saving a conversation with only assistant messages does not crash", async () => {
+  const soloServer = createAstraApi({
+    databasePath: ":memory:",
+    ollamaUrl: "http://ollama.test",
+    fetchImpl: async () => Response.json({ message: { content: "oi" } }),
+    rateLimit: 100
+  });
+  await new Promise((resolve) => soloServer.listen(0, "127.0.0.1", resolve));
+  const soloUrl = `http://127.0.0.1:${soloServer.address().port}/v1`;
+  try {
+    const registration = await (await fetch(`${soloUrl}/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "solo@example.com", password: "a-strong-password" })
+    })).json();
+    const headers = { Authorization: `Bearer ${registration.token}`, "Content-Type": "application/json" };
+    const { chat } = await (await fetch(`${soloUrl}/chats`, { method: "POST", headers, body: "{}" })).json();
+    const saved = await fetch(`${soloUrl}/chats/${chat.id}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ messages: [{ role: "assistant", content: "somente resposta" }] })
+    });
+    assert.equal(saved.status, 200);
+    assert.equal((await saved.json()).chat.title, "Nova conversa");
+  } finally {
+    await new Promise((resolve, reject) => {
+      soloServer.close((error) => error ? reject(error) : resolve());
+    });
+  }
+});
+
 test("accounts can sign in on another device and retrieve only their saved conversations", async () => {
   const accountServer = createAstraApi({
     databasePath: ":memory:",

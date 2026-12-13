@@ -1,7 +1,6 @@
 services:
   ollama:
     image: ollama/ollama:latest
-    platform: linux/arm64
     restart: unless-stopped
     volumes:
       - ollama_data:/root/.ollama

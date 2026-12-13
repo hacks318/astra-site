@@ -276,7 +276,7 @@ async function renderStore(root) {
         <div><p class="start-label">LOJA OFICIAL DE APLICATIVOS</p><h2>PRISMA STORE</h2><p>Pesquise na Microsoft Store ou no catálogo WinGet e instale programas reais no Windows.</p></div>
       </header>
       <p class="store-notice">A fonte Microsoft Store usa o catálogo oficial da Microsoft; WinGet é uma fonte separada de programas Windows. Confira o publicador e a versão antes de instalar. O PRISMA não ignora avisos nem concede privilégios administrativos.</p>
-      <form class="store-search" id="windows-store-search"><select class="text-input" id="windows-store-source" aria-label="Fonte de aplicativos"><option value="msstore">Microsoft Store</option><option value="winget">WinGet</option></select><input class="text-input" id="windows-store-query" type="search" maxlength="100" placeholder="Pesquisar programas para Windows" aria-label="Pesquisar programas para Windows" required /><button class="primary-button" type="submit">Pesquisar</button></form>
+      <form class="store-search" id="windows-store-search"><select class="text-input store-source-select" id="windows-store-source" aria-label="Fonte de aplicativos"><option value="" selected>Todas as fontes</option><option value="msstore">Microsoft Store</option><option value="winget">WinGet</option></select><input class="text-input" id="windows-store-query" type="search" maxlength="100" placeholder="Pesquisar programas para Windows" aria-label="Pesquisar programas para Windows" required /><button class="primary-button" type="submit">Pesquisar</button></form>
       <p id="windows-store-status" role="status" aria-live="polite">Preparando gerenciador Windows...</p>
       <div class="store-grid" id="windows-store-results"></div>
       <h3 class="store-section-title">Biblioteca Windows</h3>
@@ -372,15 +372,19 @@ async function renderStore(root) {
   }
 
   async function searchWindowsApps(query, source) {
-    windowsStatus.textContent = `Pesquisando "${query}" na ${sourceLabel(source)}...`;
+    windowsStatus.textContent = source
+      ? `Pesquisando "${query}" na ${sourceLabel(source)}...`
+      : `Pesquisando "${query}" no WinGet e na Microsoft Store...`;
     windowsResults.replaceChildren();
     try {
-      const results = await prisma.searchWindowsApps(query, source);
+      const results = await prisma.searchWindowsApps(query, source || undefined);
       if (!results.length) {
         windowsStatus.textContent = "Nenhum pacote apareceu na saída do WinGet para esta pesquisa.";
         return;
       }
-      windowsStatus.textContent = `${results.length} resultado(s) da ${sourceLabel(source)}. Abra os detalhes para revisar o publicador e a versão.`;
+      windowsStatus.textContent = source
+        ? `${results.length} resultado(s) da ${sourceLabel(source)}. Abra os detalhes para revisar o publicador e a versão.`
+        : `${results.length} resultado(s). Abra os detalhes para revisar a fonte, o publicador e a versão.`;
       for (const result of results) {
         const card = document.createElement("article");
         card.className = "store-card";
@@ -440,7 +444,7 @@ async function renderStore(root) {
         windowsResults.append(card);
       }
     } catch (error) {
-      windowsStatus.textContent = `Pesquisa WinGet indisponível: ${error.message}`;
+      windowsStatus.textContent = `Pesquisa indisponível: ${error.message}`;
     }
   }
 
@@ -817,15 +821,12 @@ function renderGallery(root) {
   $("#gallery-open", root).addEventListener("click", async () => {
     const grid = $("#gallery-grid", root);
     try {
-      const entries = await prisma.listFiles("");
-      const pictures = await Promise.resolve(entries.find((entry) => /imagens|pictures/i.test(entry.name))?.path);
+      const pictures = await prisma.getPicturesHome();
       grid.innerHTML = "";
-      if (!pictures) {
-        grid.innerHTML = "<p>Nenhum diretório autorizado encontrado.</p>";
-        return;
-      }
       const media = await prisma.listFiles(pictures);
-      for (const file of media.filter((entry) => /\.(png|jpe?g|gif|webp)$/i.test(entry.name))) {
+      const images = media.filter((entry) => /\.(png|jpe?g|gif|webp)$/i.test(entry.name));
+      if (!images.length) grid.innerHTML = "<p>Nenhuma imagem encontrada na pasta Imagens.</p>";
+      for (const file of images) {
         const item = document.createElement("div");
         item.className = "file-item";
         item.innerHTML = `<small>◇</small><strong>${escapeHtml(file.name)}</strong>`;

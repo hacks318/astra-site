@@ -24,20 +24,14 @@ let windowsAppManager;
 let windowsAppManagerError = "";
 
 ipcMain.handle("microphone:consent", (event) => {
-  if (
-    event.sender !== mainWindow?.webContents ||
-    !event.senderFrame?.isMainFrame
-  ) {
+  if (!isAuthorizedMainAppEvent(event, mainWindow?.webContents)) {
     throw new Error("Não foi possível validar a solicitação de microfone.");
   }
   microphoneConsentGranted = true;
 });
 
 ipcMain.handle("microphone:revoke-consent", (event) => {
-  if (
-    event.sender !== mainWindow?.webContents ||
-    !event.senderFrame?.isMainFrame
-  ) {
+  if (!isAuthorizedMainAppEvent(event, mainWindow?.webContents)) {
     throw new Error("Não foi possível validar a solicitação de microfone.");
   }
   microphoneConsentGranted = false;
@@ -46,7 +40,7 @@ ipcMain.handle("microphone:revoke-consent", (event) => {
 function isMainAppFrame(webContents, details) {
   return (
     webContents === mainWindow?.webContents &&
-    details.isMainFrame &&
+    details.isMainFrame !== false &&
     details.requestingUrl === webContents.getURL()
   );
 }
@@ -665,7 +659,8 @@ async function warmLocalModel(config) {
   }
 }
 
-ipcMain.handle("ollama:test", async (_event, input) => {
+ipcMain.handle("ollama:test", async (event, input) => {
+  requireMainAppEvent(event);
   const endpoint = validateLocalOllama(String(input.endpoint || "").trim());
   const model = String(input.model || "").trim();
   if (!model) throw new Error("Informe o nome do modelo.");
@@ -682,7 +677,8 @@ ipcMain.handle("ollama:test", async (_event, input) => {
   return { connected: true, model };
 });
 
-ipcMain.handle("settings:get", () => {
+ipcMain.handle("settings:get", (event) => {
+  requireMainAppEvent(event);
   return getPublicSettings(readSettings());
 });
 
@@ -739,7 +735,8 @@ async function accountRequest(account, route, options = {}) {
   return result;
 }
 
-ipcMain.handle("account:get", () => {
+ipcMain.handle("account:get", (event) => {
+  requireMainAppEvent(event);
   const account = getAccountSettings();
   return account ? { email: account.email } : null;
 });
@@ -819,7 +816,8 @@ ipcMain.handle("account:save-chat", async (event, input) => {
   return result.chat;
 });
 
-ipcMain.handle("settings:save", (_event, input) => {
+ipcMain.handle("settings:save", (event, input) => {
+  requireMainAppEvent(event);
   const current = readSettings();
   const provider = input.provider === "openai" ? "openai" : "ollama";
   const endpoint = String(input.endpoint || "").trim().replace(/\/+$/, "");
@@ -857,7 +855,8 @@ ipcMain.handle("settings:save", (_event, input) => {
   return getPublicSettings(settings);
 });
 
-ipcMain.handle("chat:send", async (_event, input) => {
+ipcMain.handle("chat:send", async (event, input) => {
+  requireMainAppEvent(event);
   const settings = readSettings();
   const config = getPublicSettings(settings);
   const provider = config.provider;
@@ -895,7 +894,7 @@ ipcMain.handle("chat:send", async (_event, input) => {
     throw new Error("Identificador de conversa inválido.");
   }
   const sendChunk = (chunk) => {
-    if (chunk) _event.sender.send("chat:chunk", { requestId, chunk });
+    if (chunk) event.sender.send("chat:chunk", { requestId, chunk });
   };
 
   let response;
@@ -1030,15 +1029,24 @@ function appWithId(app, index) {
   };
 }
 
-function isAuthorizedPrismaPath(target) {
-  const allowedRoots = [
+function getAuthorizedPrismaRoots() {
+  return [
     app.getPath("documents"),
     app.getPath("pictures"),
     app.getPath("downloads"),
     path.join(app.getPath("userData"), "Prisma")
-  ];
+  ].map((root) => path.resolve(root));
+}
+
+function isAuthorizedPrismaPath(target) {
   const resolved = path.resolve(target);
-  return allowedRoots.some((root) => resolved === root || resolved.startsWith(`${root}${path.sep}`));
+  return getAuthorizedPrismaRoots().some(
+    (root) => resolved === root || resolved.startsWith(`${root}${path.sep}`)
+  );
+}
+
+function isAuthorizedPrismaRoot(target) {
+  return getAuthorizedPrismaRoots().includes(path.resolve(target));
 }
 
 function discoverWindowsApps() {
@@ -1121,10 +1129,7 @@ ipcMain.handle("pc:permission", (event, input) => {
 ipcMain.handle("pc:open", async (event, input) => {
   requireMainAppEvent(event);
   const appId = String(input.appId || "");
-  const apps = (readSettings().pcApps || []).map((app, index) => ({
-    ...app,
-    id: app.id || `${normalizeAppName(app.name)}-${index}`
-  }));
+  const apps = (readSettings().pcApps || []).map(appWithId);
   const appInfo = apps.find((app) => app.id === appId);
   if (!appInfo) throw new Error("O aplicativo não está no catálogo autorizado.");
   const settings = readSettings();
@@ -1272,6 +1277,11 @@ ipcMain.handle("filesystem:home", (event) => {
   return app.getPath("documents");
 });
 
+ipcMain.handle("filesystem:pictures", (event) => {
+  requireMainAppEvent(event);
+  return app.getPath("pictures");
+});
+
 ipcMain.handle("filesystem:action", async (event, input) => {
   requireMainAppEvent(event);
   const action = String(input.action || "");
@@ -1287,10 +1297,23 @@ ipcMain.handle("filesystem:action", async (event, input) => {
     return { path: target };
   }
   if (action === "rename") {
-    await fs.promises.rename(target, path.resolve(String(input.destination || "")));
-    return { path: path.resolve(String(input.destination || "")) };
+    if (isAuthorizedPrismaRoot(target)) {
+      throw new Error("Não é permitido renomear a pasta principal autorizada.");
+    }
+    const destinationInput = String(input.destination || "").trim();
+    if (!destinationInput) throw new Error("Informe o destino válido.");
+    const destination = path.resolve(destinationInput);
+    if (!isAuthorizedPrismaPath(destination) || isAuthorizedPrismaRoot(destination)) {
+      throw new Error("O destino não foi autorizado.");
+    }
+    if (destination === target) throw new Error("O destino é o mesmo caminho atual.");
+    await fs.promises.rename(target, destination);
+    return { path: destination };
   }
   if (action === "delete") {
+    if (isAuthorizedPrismaRoot(target)) {
+      throw new Error("Não é permitido apagar a pasta principal autorizada.");
+    }
     const stat = await fs.promises.stat(target);
     if (stat.isDirectory()) await fs.promises.rm(target, { recursive: true });
     else await fs.promises.unlink(target);

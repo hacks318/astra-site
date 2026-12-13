@@ -12,8 +12,17 @@
 
 * { box-sizing: border-box; }
 html { min-width: 320px; scroll-behavior: smooth; }
-body { position: relative; isolation: isolate; margin: 0; background: radial-gradient(ellipse at 74% 8%, #24154266, transparent 42%), radial-gradient(ellipse at 10% 54%, #10244a42, transparent 37%), #080a12; }
-body::before { position: fixed; z-index: -1; inset: 0; pointer-events: none; background-image: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px), radial-gradient(ellipse at 50% 0%, #171a2b 0, transparent 65%); background-size: 56px 56px, 56px 56px, 100% 100%; mask-image: linear-gradient(to bottom, #000 0%, #0009 48%, transparent 90%); content: ""; }
+body { position: relative; isolation: isolate; margin: 0; overflow-x: hidden; background: radial-gradient(ellipse 60% 45% at 78% 4%, #3b1d7a40, transparent 60%), radial-gradient(ellipse 55% 40% at 6% 38%, #0b3b66cc, transparent 62%), radial-gradient(ellipse 50% 38% at 88% 82%, #571d5e38, transparent 60%), linear-gradient(180deg, #070812 0%, #05060d 55%, #070711 100%); }
+body::before { position: fixed; z-index: -1; inset: 0; pointer-events: none; background-image: linear-gradient(#ffffff09 1px, transparent 1px), linear-gradient(90deg, #ffffff09 1px, transparent 1px), radial-gradient(ellipse 42% 26% at 50% 0%, #262b4d33, transparent 70%); background-size: 52px 52px, 52px 52px, 100% 100%; mask-image: linear-gradient(to bottom, #000 0%, #000a 52%, transparent 92%); content: ""; }
+.tech-bg { position: fixed; z-index: -2; inset: 0; overflow: hidden; pointer-events: none; }
+.tech-bg canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .8; }
+.tech-orb { position: absolute; border-radius: 50%; filter: blur(90px); will-change: transform; }
+.tech-orb-violet { width: 520px; height: 520px; top: -160px; right: -80px; background: radial-gradient(circle, #7c4dff55 0%, transparent 68%); animation: tech-drift-a 26s ease-in-out infinite alternate; }
+.tech-orb-cyan { width: 460px; height: 460px; top: 34%; left: -180px; background: radial-gradient(circle, #00b0ff40 0%, transparent 68%); animation: tech-drift-b 32s ease-in-out infinite alternate; }
+.tech-orb-magenta { width: 420px; height: 420px; right: 6%; bottom: -180px; background: radial-gradient(circle, #e040c038 0%, transparent 68%); animation: tech-drift-a 38s ease-in-out infinite alternate-reverse; }
+@keyframes tech-drift-a { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-70px, 60px, 0) scale(1.12); } }
+@keyframes tech-drift-b { from { transform: translate3d(0, 0, 0) scale(1.08); } to { transform: translate3d(80px, -50px, 0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .tech-orb { animation: none; } .tech-bg canvas { display: none; } }
 a { color: inherit; }
 button { font: inherit; }
 .topbar { width: min(1120px, calc(100% - 48px)); height: 82px; margin: auto; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #ffffff0d; }

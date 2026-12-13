@@ -215,21 +215,31 @@ function serveStaticFile(request, response, siteDirectory) {
     return true;
   }
 
+  let servePath = filePath;
   let fileStat;
   try {
-    const resolvedPath = fs.realpathSync(filePath);
+    let resolvedPath = fs.realpathSync(filePath);
     if (resolvedPath !== siteDirectory && !resolvedPath.startsWith(`${siteDirectory}${path.sep}`)) {
       jsonResponse(response, 404, { error: "Arquivo não encontrado." });
       return true;
     }
     fileStat = fs.statSync(resolvedPath);
-    if (!fileStat.isFile()) return false;
+    if (!fileStat.isFile()) {
+      // Diretório (ex.: /store/): servir o index.html dele, se existir.
+      const indexPath = path.join(resolvedPath, "index.html");
+      const indexStat = fs.statSync(indexPath);
+      if (!indexStat.isFile()) return false;
+      servePath = indexPath;
+      fileStat = indexStat;
+    } else {
+      servePath = resolvedPath;
+    }
   } catch (error) {
     if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
     throw error;
   }
 
-  const contentType = STATIC_CONTENT_TYPES.get(path.extname(filePath).toLowerCase()) ||
+  const contentType = STATIC_CONTENT_TYPES.get(path.extname(servePath).toLowerCase()) ||
     "application/octet-stream";
   const headers = {
     "Cache-Control": contentType.startsWith("text/html") ? "no-cache" : "public, max-age=300",
@@ -245,7 +255,7 @@ function serveStaticFile(request, response, siteDirectory) {
     return true;
   }
 
-  const stream = fs.createReadStream(filePath);
+  const stream = fs.createReadStream(servePath);
   stream.on("error", (error) => {
     console.error(`Não foi possível servir ${pathname}: ${error.message}`);
     if (!response.headersSent) jsonResponse(response, 500, { error: "Não foi possível abrir o arquivo." });
@@ -435,7 +445,8 @@ export function createAstraApi({
       }
       const body = await readJson(request);
       const messages = validateSavedMessages(body.messages);
-      const title = messages.find((message) => message.role === "user").content.slice(0, 80);
+      const firstUserMessage = messages.find((message) => message.role === "user");
+      const title = firstUserMessage ? firstUserMessage.content.slice(0, 80) : "Nova conversa";
       const now = Date.now();
       const update = database.prepare(
         "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?"
@@ -547,7 +558,8 @@ export function createAstraApi({
       jsonResponse(response, 500, { error: "Não foi possível servir o site." });
       return;
     }
-    if (request.method === "GET" && request.url === "/health") {
+    const requestPath = String(request.url || "").split("?")[0];
+    if (request.method === "GET" && requestPath === "/health") {
       try {
         if (upstreamProvider === "openai") {
           if (!openAiApiKey) throw new Error("A chave da API OpenAI do servidor não está configurada.");
@@ -570,7 +582,7 @@ export function createAstraApi({
       return;
     }
 
-    if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
+    if (request.method !== "POST" || requestPath !== "/v1/chat/completions") {
       jsonResponse(response, 404, { error: "Rota não encontrada." });
       return;
     }

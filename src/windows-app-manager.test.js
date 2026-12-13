@@ -168,6 +168,88 @@ test("builds exact install, update, and removal commands for the selected source
   assert.throws(() => manager.createOperationArgs("install", "9N1234567890", "untrusted"));
 });
 
+test("parses WinGet search output with CRLF and single-space column gaps", () => {
+  const msstoreOutput = [
+    "Nome                         ID           Versão",
+    "-------------------------------------------------",
+    "Spotify - Music and Podcasts 9NCBCSZSJRSB Unknown"
+  ].join("\r\n");
+  assert.deepEqual(parseWingetRows(msstoreOutput), [
+    { name: "Spotify - Music and Podcasts", packageId: "9NCBCSZSJRSB", version: "Unknown", match: "" }
+  ]);
+
+  const allSourcesOutput = [
+    "Nome     ID              Versão                    Correspondência      Origem",
+    "----------------------------------------------------------------------------------",
+    "Spotify  Spotify.Spotify 1.3.13.2972.g6a2b09afd11e ProductCode: spotify winget",
+    "MiniBar  AceisX.MiniBar  1.1.0                     Tag: spotify         winget"
+  ].join("\n");
+  assert.deepEqual(parseWingetRows(allSourcesOutput), [
+    { name: "Spotify", packageId: "Spotify.Spotify", version: "1.3.13.2972.g6a2b09afd11e", match: "ProductCode: spotify", source: "winget" },
+    { name: "MiniBar", packageId: "AceisX.MiniBar", version: "1.1.0", match: "Tag: spotify", source: "winget" }
+  ]);
+});
+
+test("parses Microsoft Store details including the publisher URL label", () => {
+  const details = parseWingetDetails([
+    "Encontrado Spotify - Music and Podcasts [9NCBCSZSJRSB]",
+    "Versão: Unknown",
+    "Fornecedor: Spotify AB",
+    "URL do\tFornecedor: https://www.spotify.com",
+    "Instaladora:",
+    "  Tipo de instalador: msstore",
+    "  Id do Produto da Microsoft Store: 9NCBCSZSJRSB"
+  ].join("\n"), "9NCBCSZSJRSB");
+  assert.equal(details.publisher, "Spotify AB");
+  assert.equal(details.homepage, "https://www.spotify.com");
+  assert.equal(details.installerType, "msstore");
+  assert.equal(details.storeProductId, "9NCBCSZSJRSB");
+  assert.equal(details.installerUrl, "");
+});
+
+test("searches both official sources when no source is selected", async () => {
+  const manager = Object.create(WindowsAppManager.prototype);
+  manager.verifyPackageSource = async () => {};
+  manager.runWinget = async (args) => {
+    const source = args[args.indexOf("--source") + 1];
+    if (source === "msstore") {
+      return [
+        "Nome                         ID           Versão",
+        "-------------------------------------------------",
+        "Spotify - Music and Podcasts 9NCBCSZSJRSB Unknown"
+      ].join("\n");
+    }
+    return [
+      "Nome                               ID                        Versão          Correspondência",
+      "--------------------------------------------------------------------------------------------",
+      "Spotify                            Spotify.Spotify           1.3.13.2972     Moniker: spotify"
+    ].join("\n");
+  };
+  const all = await manager.search("spotify");
+  assert.deepEqual(all.map((entry) => [entry.packageId, entry.source]), [
+    ["Spotify.Spotify", "winget"],
+    ["9NCBCSZSJRSB", "msstore"]
+  ]);
+  const onlyStore = await manager.search("spotify", "msstore");
+  assert.deepEqual(onlyStore.map((entry) => entry.source), ["msstore"]);
+});
+
+test("treats WinGet no-match exit codes as empty results instead of failures", async () => {
+  const manager = Object.create(WindowsAppManager.prototype);
+  const noMatch = new Error("O WinGet falhou (código 2316632084): Nenhum pacote encontrou os critérios.");
+  noMatch.exitCode = 2316632084;
+  manager.verifyPackageSource = async () => {};
+  manager.runWinget = async () => { throw noMatch; };
+  assert.deepEqual(await manager.search("termo-sem-resultado", "msstore"), []);
+  assert.equal(await manager.verifyPackageInstalled("9NCBCSZSJRSB", "msstore"), null);
+
+  const other = new Error("falha qualquer");
+  other.exitCode = 1;
+  manager.runWinget = async () => { throw other; };
+  await assert.rejects(() => manager.search("spotify", "msstore"), /falha qualquer/);
+  await assert.rejects(() => manager.verifyPackageInstalled("9NCBCSZSJRSB", "msstore"), /falha qualquer/);
+});
+
 test("rejects package IDs that could become arbitrary command arguments", () => {
   assert.equal(validatePackageId("7zip.7zip"), "7zip.7zip");
   assert.throws(() => validatePackageId("7zip.7zip & powershell"));
