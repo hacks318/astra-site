@@ -38,6 +38,11 @@ contextBridge.exposeInMainWorld("prisma", {
   listWindowsApps: () => ipcRenderer.invoke("windows-apps:library"),
   listWindowsAppOperations: () => ipcRenderer.invoke("windows-apps:operations"),
   openWindowsApp: (packageId, source) => ipcRenderer.invoke("windows-apps:open", { packageId, source }),
+  listVirtualApps: () => ipcRenderer.invoke("vm:list"),
+  installVirtualStoreApp: (details) => ipcRenderer.invoke("vm:install-store", details),
+  installVirtualPortableApp: (details) => ipcRenderer.invoke("vm:install-portable", details),
+  openVirtualApp: (packageId, source) => ipcRenderer.invoke("vm:open", { packageId, source }),
+  removeVirtualApp: (packageId, source) => ipcRenderer.invoke("vm:remove", { packageId, source }),
   onWindowsAppsEvent: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on("windows-apps:event", listener);

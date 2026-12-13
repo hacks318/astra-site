@@ -22,6 +22,8 @@ let mainWindow;
 let microphoneConsentGranted = false;
 let windowsAppManager;
 let windowsAppManagerError = "";
+let prismaVirtualMachine;
+let prismaVirtualMachineError = "";
 
 ipcMain.handle("microphone:consent", (event) => {
   if (!isAuthorizedMainAppEvent(event, mainWindow?.webContents)) {
@@ -56,6 +58,13 @@ function getWindowsAppManager() {
     throw new Error(windowsAppManagerError || "O gerenciador Windows não está disponível.");
   }
   return windowsAppManager;
+}
+
+function getPrismaVirtualMachine() {
+  if (!prismaVirtualMachine) {
+    throw new Error(prismaVirtualMachineError || "O ambiente virtual do PRISMA não está disponível.");
+  }
+  return prismaVirtualMachine;
 }
 
 function isAllowedBrowserUrl(value) {
@@ -1182,6 +1191,36 @@ ipcMain.handle("windows-apps:operations", (event) => {
   return getWindowsAppManager().listOperations();
 });
 
+// Ambiente virtual do PRISMA (mesmo princípio do BlueStacks): disco virtual
+// próprio sob Prisma/VM, gerenciador de pacotes da própria VM. Instalar aqui
+// nunca chama o instalador do Windows — pacotes portáteis são baixados,
+// conferidos e extraídos somente dentro da pasta da VM; instaladores de
+// sistema são recusados pelo manager.
+ipcMain.handle("vm:list", (event) => {
+  requireMainAppEvent(event);
+  return getPrismaVirtualMachine().listApps();
+});
+
+ipcMain.handle("vm:install-store", (event, details) => {
+  requireMainAppEvent(event);
+  return getPrismaVirtualMachine().registerStoreApp(details);
+});
+
+ipcMain.handle("vm:install-portable", async (event, details) => {
+  requireMainAppEvent(event);
+  return getPrismaVirtualMachine().installPortable(details);
+});
+
+ipcMain.handle("vm:open", async (event, input) => {
+  requireMainAppEvent(event);
+  return getPrismaVirtualMachine().launchApp(input?.source, input?.packageId);
+});
+
+ipcMain.handle("vm:remove", async (event, input) => {
+  requireMainAppEvent(event);
+  return getPrismaVirtualMachine().removeApp(input?.source, input?.packageId);
+});
+
 // Sem IPC de instalação/atualização/desinstalação no Windows: a PRISMA STORE
 // é somente dentro do PRISMA (loja embutida + atalhos internos). O manager
 // segue existindo apenas para busca/detalhes somente-leitura e para abrir
@@ -1377,6 +1416,15 @@ app.whenReady().then(() => {
       windowsAppManagerError = `O gerenciador Windows não pôde iniciar: ${error.message}`;
       console.error(windowsAppManagerError);
     }
+    try {
+      const { PrismaVirtualMachine } = require("./prisma-vm");
+      prismaVirtualMachine = new PrismaVirtualMachine({
+        userDataPath: app.getPath("userData")
+      });
+    } catch (error) {
+      prismaVirtualMachineError = `O ambiente virtual do PRISMA não pôde iniciar: ${error.message}`;
+      console.error(prismaVirtualMachineError);
+    }
   } else {
     windowsAppManagerError = "A PRISMA STORE de aplicativos Windows só está disponível no Windows.";
   }
@@ -1420,5 +1468,9 @@ app.on("before-quit", () => {
   if (windowsAppManager) {
     windowsAppManager.close();
     windowsAppManager = undefined;
+  }
+  if (prismaVirtualMachine) {
+    prismaVirtualMachine.close();
+    prismaVirtualMachine = undefined;
   }
 });

@@ -294,6 +294,9 @@ async function renderStore(root) {
       <h3 class="store-section-title">Apps no PRISMA</h3>
       <p class="store-notice">Atalhos salvos somente dentro do PRISMA. Eles abrem no navegador interno; não são programas instalados no Windows.</p>
       <div class="store-grid" id="prisma-store-library"></div>
+      <h3 class="store-section-title">Ambiente virtual do PRISMA</h3>
+      <p class="store-notice">Como no BlueStacks, o PRISMA tem um ambiente próprio: os apps são instalados na pasta virtual dele (Prisma/VM), com dados isolados por app, e nada é registrado no Windows. Pacotes portáteis (ZIP/EXE) são baixados, conferidos por hash e extraídos só lá dentro; instaladores de sistema (MSI/MSIX) são recusados. Apps da Microsoft Store são registrados na VM e abrem a página deles dentro do PRISMA.</p>
+      <div class="store-grid" id="vm-apps"></div>
     </div>`;
 
   const windowsStatus = $("#windows-store-status", root);
@@ -339,7 +342,7 @@ async function renderStore(root) {
     const apps = await prisma.listBrowserApps();
     prismaLibrary.replaceChildren();
     if (!apps.length) {
-      prismaLibrary.textContent = "Nenhum app adicionado ao PRISMA ainda. Pesquise no catálogo acima ou navegue na Microsoft Store embutida e use “Adicionar ao PRISMA”.";
+      prismaLibrary.textContent = "Nenhum app adicionado ao PRISMA ainda. Pesquise no catálogo acima ou navegue na Microsoft Store embutida e use “Instalar no ambiente virtual”.";
       return;
     }
     for (const app of apps) {
@@ -380,6 +383,72 @@ async function renderStore(root) {
     }
   }
 
+  const vmLibrary = $("#vm-apps", root);
+
+  async function refreshVmApps() {
+    let apps;
+    try {
+      apps = await prisma.listVirtualApps();
+    } catch (error) {
+      vmLibrary.textContent = `Ambiente virtual indisponível: ${error.message}`;
+      return;
+    }
+    vmLibrary.replaceChildren();
+    if (!apps.length) {
+      vmLibrary.textContent = "Nenhum app instalado no ambiente virtual ainda. Use “Instalar no ambiente virtual” em um resultado da pesquisa acima.";
+      return;
+    }
+    for (const app of apps) {
+      const card = document.createElement("article");
+      card.className = "store-card";
+      const title = document.createElement("h3");
+      title.textContent = app.name;
+      const metadata = document.createElement("p");
+      metadata.textContent = `${app.kind === "portable" ? "Portátil no ambiente virtual" : "Da loja, registrado na VM"} · ${sourceLabel(app.source)}${app.version ? ` · versão ${app.version}` : ""}${app.publisher ? ` · ${app.publisher}` : ""}`;
+      const actions = document.createElement("div");
+      actions.className = "store-actions";
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.className = "secondary-button";
+      openButton.textContent = app.kind === "portable" ? "Abrir no ambiente virtual" : "Abrir dentro do PRISMA";
+      openButton.addEventListener("click", async () => {
+        openButton.disabled = true;
+        try {
+          const result = await prisma.openVirtualApp(app.packageId, app.source);
+          if (result?.openedAs === "page") {
+            const installedApp = await prisma.installBrowserApp({ name: app.name, url: result.url });
+            registerInstalledBrowserApp(installedApp);
+            openApp(`webapp-${installedApp.id}`);
+          }
+          windowsStatus.textContent = `${app.name} aberto a partir do ambiente virtual do PRISMA.`;
+        } catch (error) {
+          windowsStatus.textContent = `Não foi possível abrir ${app.name}: ${error.message}`;
+        } finally {
+          openButton.disabled = false;
+        }
+      });
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "secondary-button";
+      removeButton.textContent = "Remover do ambiente virtual";
+      removeButton.addEventListener("click", async () => {
+        if (!window.confirm(`Remover ${app.name} e os dados dele do ambiente virtual do PRISMA? Isto apaga somente a pasta do app dentro do PRISMA.`)) return;
+        removeButton.disabled = true;
+        try {
+          await prisma.removeVirtualApp(app.packageId, app.source);
+          windowsStatus.textContent = `${app.name} foi removido do ambiente virtual do PRISMA.`;
+          await refreshVmApps();
+        } catch (error) {
+          removeButton.disabled = false;
+          windowsStatus.textContent = `Não foi possível remover ${app.name} do ambiente virtual: ${error.message}`;
+        }
+      });
+      actions.append(openButton, removeButton);
+      card.append(title, metadata, actions);
+      vmLibrary.append(card);
+    }
+  }
+
   async function searchWindowsApps(query, source) {
     windowsStatus.textContent = source
       ? `Pesquisando "${query}" na ${sourceLabel(source)}...`
@@ -405,7 +474,7 @@ async function renderStore(root) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "secondary-button";
-        button.textContent = "Ver detalhes e adicionar ao PRISMA";
+        button.textContent = "Ver detalhes e instalar na VM";
         button.addEventListener("click", async () => {
           button.disabled = true;
           details.textContent = "Carregando detalhes oficiais...";
@@ -427,28 +496,36 @@ async function renderStore(root) {
               });
               actions.append(openStoreButton);
             }
-            const addButton = document.createElement("button");
-            addButton.type = "button";
-            addButton.className = "primary-button";
-            addButton.textContent = "Adicionar ao PRISMA";
-            addButton.addEventListener("click", async () => {
+            const vmButton = document.createElement("button");
+            vmButton.type = "button";
+            vmButton.className = "primary-button";
+            vmButton.textContent = "Instalar no ambiente virtual do PRISMA";
+            vmButton.addEventListener("click", async () => {
               const pageUrl = app.source === "msstore"
                 ? `https://apps.microsoft.com/detail/${encodeURIComponent(app.packageId)}`
                 : (app.homepage && app.homepage.startsWith("https://") ? app.homepage : MICROSOFT_STORE_HOME);
-              addButton.disabled = true;
-              windowsStatus.textContent = `Adicionando ${app.name} somente ao PRISMA...`;
+              vmButton.disabled = true;
+              windowsStatus.textContent = `Instalando ${app.name} somente no ambiente virtual do PRISMA...`;
               try {
-                const installedApp = await prisma.installBrowserApp({ name: app.name, url: pageUrl });
+                const installerType = String(app.installerType || "").toLowerCase();
+                const isPortable = ["portable", "zip"].includes(installerType) || /\.zip($|\?)/i.test(app.installerUrl || "");
+                const installedVmApp = isPortable
+                  ? await prisma.installVirtualPortableApp(app)
+                  : await prisma.installVirtualStoreApp(app);
+                const installedApp = await prisma.installBrowserApp({ name: app.name, url: installedVmApp.storeUrl || pageUrl });
                 registerInstalledBrowserApp(installedApp);
-                addButton.textContent = "No PRISMA";
-                windowsStatus.textContent = `${app.name} foi adicionado ao PRISMA (atalho interno). Nada foi instalado no Windows.`;
+                vmButton.textContent = "No ambiente virtual";
+                windowsStatus.textContent = installedVmApp.kind === "portable"
+                  ? `${app.name} foi instalado somente no ambiente virtual do PRISMA e já pode ser aberto na seção Ambiente virtual.`
+                  : `${app.name} foi registrado no ambiente virtual do PRISMA. Nada foi instalado no Windows.`;
+                await refreshVmApps();
                 await refreshPrismaLibrary();
               } catch (error) {
-                addButton.disabled = false;
-                windowsStatus.textContent = `Não foi possível adicionar ${app.name} ao PRISMA: ${error.message}`;
+                vmButton.disabled = false;
+                windowsStatus.textContent = `Não foi possível instalar ${app.name} no ambiente virtual do PRISMA: ${error.message}`;
               }
             });
-            actions.append(addButton);
+            actions.append(vmButton);
             details.append(detailText, actions);
           } catch (error) {
             details.textContent = `Não foi possível obter detalhes confiáveis: ${error.message}`;
@@ -485,6 +562,7 @@ async function renderStore(root) {
 
   try {
     await refreshPrismaLibrary();
+    await refreshVmApps();
     windowsStatus.textContent = "Microsoft Store aberta dentro do PRISMA. Pesquise no catálogo ou navegue na loja embutida acima.";
   } catch (error) {
     windowsStatus.textContent = `Não foi possível carregar os apps do PRISMA: ${error.message}`;
