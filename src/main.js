@@ -1182,20 +1182,10 @@ ipcMain.handle("windows-apps:operations", (event) => {
   return getWindowsAppManager().listOperations();
 });
 
-ipcMain.handle("windows-apps:install", (event, details) => {
-  requireMainAppEvent(event);
-  return getWindowsAppManager().startInstall(details);
-});
-
-ipcMain.handle("windows-apps:update", (event, input) => {
-  requireMainAppEvent(event);
-  return getWindowsAppManager().startUpdate(input);
-});
-
-ipcMain.handle("windows-apps:uninstall", (event, input) => {
-  requireMainAppEvent(event);
-  return getWindowsAppManager().startUninstall(input);
-});
+// Sem IPC de instalação/atualização/desinstalação no Windows: a PRISMA STORE
+// é somente dentro do PRISMA (loja embutida + atalhos internos). O manager
+// segue existindo apenas para busca/detalhes somente-leitura e para abrir
+// apps já presentes no sistema pela biblioteca antiga.
 
 ipcMain.handle("windows-apps:open", async (event, input) => {
   requireMainAppEvent(event);

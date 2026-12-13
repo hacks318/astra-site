@@ -273,52 +273,74 @@ async function renderStore(root) {
   root.innerHTML = `
     <div class="app-main store-main">
       <header class="store-header">
-        <div><p class="start-label">LOJA OFICIAL DE APLICATIVOS</p><h2>PRISMA STORE</h2><p>Pesquise na Microsoft Store ou no catálogo WinGet e instale programas reais no Windows.</p></div>
+        <div><p class="start-label">MICROSOFT STORE · DENTRO DO PRISMA</p><h2>PRISMA STORE</h2><p>Navegue pela Microsoft Store completa aqui dentro — tela inicial, apps, jogos, busca e páginas de produto. Nada é instalado no Windows pelo PRISMA.</p></div>
       </header>
-      <p class="store-notice">A fonte Microsoft Store usa o catálogo oficial da Microsoft; WinGet é uma fonte separada de programas Windows. Confira o publicador e a versão antes de instalar. O PRISMA não ignora avisos nem concede privilégios administrativos.</p>
-      <form class="store-search" id="windows-store-search"><select class="text-input store-source-select" id="windows-store-source" aria-label="Fonte de aplicativos"><option value="" selected>Todas as fontes</option><option value="msstore">Microsoft Store</option><option value="winget">WinGet</option></select><input class="text-input" id="windows-store-query" type="search" maxlength="100" placeholder="Pesquisar programas para Windows" aria-label="Pesquisar programas para Windows" required /><button class="primary-button" type="submit">Pesquisar</button></form>
-      <p id="windows-store-status" role="status" aria-live="polite">Preparando gerenciador Windows...</p>
+      <p class="store-notice">A loja abaixo é a Microsoft Store oficial (apps.microsoft.com) aberta dentro do PRISMA. Ao adicionar um app, o PRISMA guarda apenas um atalho para a página dele, que abre no navegador interno do PRISMA — nenhum programa é instalado no Windows e o botão de instalação da própria loja não é usado. Apps que só existem como programa nativo do Windows não são executados dentro do PRISMA (não há máquina virtual).</p>
+      <div class="store-embedded" id="msstore-embedded">
+        <div class="store-embedded-toolbar">
+          <button class="secondary-button" type="button" data-store-home="https://apps.microsoft.com/home">Início</button>
+          <button class="secondary-button" type="button" data-store-home="https://apps.microsoft.com/apps">Apps</button>
+          <button class="secondary-button" type="button" data-store-home="https://apps.microsoft.com/games">Jogos</button>
+          <button class="secondary-button" type="button" id="msstore-reload">Recarregar</button>
+          <span class="store-embedded-status" id="msstore-embedded-status" role="status">Carregando a Microsoft Store dentro do PRISMA...</span>
+        </div>
+        <div id="msstore-webview-slot"></div>
+      </div>
+      <h3 class="store-section-title">Pesquisar no catálogo</h3>
+      <p class="store-notice">Busque no catálogo oficial para ver publicador, versão e detalhes — e adicionar o resultado ao PRISMA. A pesquisa é somente leitura: nada é instalado no Windows.</p>
+      <form class="store-search" id="windows-store-search"><select class="text-input store-source-select" id="windows-store-source" aria-label="Fonte de aplicativos"><option value="" selected>Todas as fontes</option><option value="msstore">Microsoft Store</option><option value="winget">WinGet</option></select><input class="text-input" id="windows-store-query" type="search" maxlength="100" placeholder="Pesquisar aplicativos" aria-label="Pesquisar aplicativos" required /><button class="primary-button" type="submit">Pesquisar</button></form>
+      <p id="windows-store-status" role="status" aria-live="polite">Pronta.</p>
       <div class="store-grid" id="windows-store-results"></div>
-      <h3 class="store-section-title">Biblioteca Windows</h3>
-      <div class="store-grid" id="windows-store-library"></div>
-      <h3 class="store-section-title">Atividade recente</h3>
-      <div class="store-operations" id="windows-store-operations"></div>
+      <h3 class="store-section-title">Apps no PRISMA</h3>
+      <p class="store-notice">Atalhos salvos somente dentro do PRISMA. Eles abrem no navegador interno; não são programas instalados no Windows.</p>
+      <div class="store-grid" id="prisma-store-library"></div>
     </div>`;
 
   const windowsStatus = $("#windows-store-status", root);
   const windowsResults = $("#windows-store-results", root);
-  const windowsLibrary = $("#windows-store-library", root);
-  const windowsOperations = $("#windows-store-operations", root);
+  const prismaLibrary = $("#prisma-store-library", root);
   const sourceSelect = $("#windows-store-source", root);
+  const embeddedStatus = $("#msstore-embedded-status", root);
   const info = windows.get("store");
   const sourceLabel = (source) => source === "msstore" ? "Microsoft Store" : "WinGet";
+  const MICROSOFT_STORE_HOME = "https://apps.microsoft.com/home";
 
-  function renderOperations(operations) {
-    windowsOperations.replaceChildren();
-    if (!operations.length) {
-      windowsOperations.textContent = "Nenhuma operação de instalação foi executada pelo PRISMA.";
-      return;
+  // Microsoft Store oficial embutida: a guest page usa a mesma sessão do
+  // navegador do PRISMA; navegações para fora de http(s) (ex.: o protocolo
+  // ms-windows-store: dos botões de instalar da loja) são bloqueadas no
+  // processo principal, então nada abre o instalador do Windows daqui.
+  const embeddedStore = document.createElement("webview");
+  embeddedStore.setAttribute("partition", "persist:prisma-browser");
+  embeddedStore.setAttribute("webpreferences", "nodeIntegration=no,contextIsolation=yes,sandbox=yes");
+  embeddedStore.setAttribute("src", MICROSOFT_STORE_HOME);
+  embeddedStore.addEventListener("did-finish-load", () => {
+    embeddedStatus.textContent = "Microsoft Store aberta dentro do PRISMA.";
+  });
+  embeddedStore.addEventListener("did-fail-load", (event) => {
+    if (event.isMainFrame && event.errorCode !== -3) {
+      embeddedStatus.textContent = `Não foi possível carregar a Microsoft Store: ${event.errorDescription}`;
     }
-    for (const operation of operations.slice(0, 10)) {
-      const item = document.createElement("div");
-      item.className = "store-operation";
-      const title = document.createElement("strong");
-      title.textContent = `${operation.packageId} · ${sourceLabel(operation.source)} · ${operation.action}`;
-      const summary = document.createElement("small");
-      summary.textContent = `${operation.state}${operation.progress === null ? "" : ` · ${operation.progress}%`} · ${operation.message}`;
-      item.append(title, summary);
-      windowsOperations.append(item);
-    }
+  });
+  $("#msstore-webview-slot", root).append(embeddedStore);
+
+  function loadEmbeddedStore(url) {
+    embeddedStatus.textContent = "Carregando Microsoft Store dentro do PRISMA...";
+    Promise.resolve(embeddedStore.loadURL(url)).catch((error) => {
+      embeddedStatus.textContent = `Não foi possível abrir a página da loja: ${error.message}`;
+    });
   }
+  for (const button of $$("[data-store-home]", root)) {
+    button.addEventListener("click", () => loadEmbeddedStore(button.dataset.storeHome));
+  }
+  $("#msstore-reload", root).addEventListener("click", () => embeddedStore.reload());
+  $("#msstore-embedded", root).scrollIntoView({ block: "nearest" });
 
-  async function refreshWindowsLibrary() {
-    const [apps, operations] = await Promise.all([
-      prisma.listWindowsApps(),
-      prisma.listWindowsAppOperations()
-    ]);
-    windowsLibrary.replaceChildren();
+  async function refreshPrismaLibrary() {
+    const apps = await prisma.listBrowserApps();
+    prismaLibrary.replaceChildren();
     if (!apps.length) {
-      windowsLibrary.textContent = "A biblioteca Windows ainda está vazia.";
+      prismaLibrary.textContent = "Nenhum app adicionado ao PRISMA ainda. Pesquise no catálogo acima ou navegue na Microsoft Store embutida e use “Adicionar ao PRISMA”.";
+      return;
     }
     for (const app of apps) {
       const card = document.createElement("article");
@@ -326,49 +348,36 @@ async function renderStore(root) {
       const title = document.createElement("h3");
       title.textContent = app.name;
       const metadata = document.createElement("p");
-      metadata.textContent = `${app.publisher} · ${sourceLabel(app.source)} · ${app.state}${app.installedVersion ? ` · versão ${app.installedVersion}` : ""}${app.lastError ? ` · ${app.lastError}` : ""}`;
+      let hostname = app.url;
+      try { hostname = new URL(app.url).hostname; } catch {}
+      metadata.textContent = `Dentro do PRISMA · ${hostname}`;
       const actions = document.createElement("div");
       actions.className = "store-actions";
-      const addAction = (label, action, confirmMessage) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "secondary-button";
-        button.textContent = label;
-        button.disabled = ["installing", "updating", "uninstalling"].includes(app.state);
-        button.addEventListener("click", async () => {
-          if (confirmMessage && !window.confirm(confirmMessage)) return;
-          button.disabled = true;
-          windowsStatus.textContent = `${label}: ${app.name}...`;
-          try {
-            const result = await action();
-            windowsStatus.textContent = result?.id
-              ? `${label} iniciado para ${app.name} (operação ${result.id}).`
-              : `${app.name} foi aberto no Windows.`;
-            await refreshWindowsLibrary();
-          } catch (error) {
-            windowsStatus.textContent = `Não foi possível ${label.toLocaleLowerCase("pt-BR")} ${app.name}: ${error.message}`;
-            await refreshWindowsLibrary().catch((refreshError) => {
-              console.error("Could not refresh Windows app library:", refreshError.message);
-            });
-          }
-        });
-        actions.append(button);
-      };
-      if (app.state === "installed") {
-        if (app.canOpen) addAction("Abrir", () => prisma.openWindowsApp(app.packageId, app.source));
-        addAction("Atualizar", () => prisma.updateWindowsApp(app.packageId, app.source),
-          `Solicitar a atualização de ${app.name} (${app.packageId}) via ${sourceLabel(app.source)}?`);
-        addAction("Desinstalar", () => prisma.uninstallWindowsApp(app.packageId, app.source),
-          `Solicitar a desinstalação de ${app.name} (${app.packageId}) via ${sourceLabel(app.source)}?`);
-      } else {
-        const state = document.createElement("small");
-        state.textContent = app.state === "failed" ? "A operação anterior falhou. Consulte a atividade." : "A instalação não foi confirmada pelo Windows.";
-        actions.append(state);
-      }
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.className = "secondary-button";
+      openButton.textContent = "Abrir no PRISMA";
+      openButton.addEventListener("click", () => openApp(`webapp-${app.id}`));
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "secondary-button";
+      removeButton.textContent = "Remover do PRISMA";
+      removeButton.addEventListener("click", async () => {
+        removeButton.disabled = true;
+        try {
+          await prisma.removeBrowserApp(app.id);
+          unregisterInstalledBrowserApp(`webapp-${app.id}`);
+          windowsStatus.textContent = `${app.name} foi removido do PRISMA.`;
+          await refreshPrismaLibrary();
+        } catch (error) {
+          removeButton.disabled = false;
+          windowsStatus.textContent = `Não foi possível remover ${app.name} do PRISMA: ${error.message}`;
+        }
+      });
+      actions.append(openButton, removeButton);
       card.append(title, metadata, actions);
-      windowsLibrary.append(card);
+      prismaLibrary.append(card);
     }
-    renderOperations(operations);
   }
 
   async function searchWindowsApps(query, source) {
@@ -396,7 +405,7 @@ async function renderStore(root) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "secondary-button";
-        button.textContent = "Ver detalhes e instalar";
+        button.textContent = "Ver detalhes e adicionar ao PRISMA";
         button.addEventListener("click", async () => {
           button.disabled = true;
           details.textContent = "Carregando detalhes oficiais...";
@@ -404,36 +413,43 @@ async function renderStore(root) {
             const app = await prisma.getWindowsAppDetails(result.packageId, result.source);
             details.replaceChildren();
             const detailText = document.createElement("p");
-            detailText.textContent = `Fonte: ${sourceLabel(app.source)} · Publicador: ${app.publisher} · Versão: ${app.version} · Tipo: ${app.installerType || "informação indisponível"} · Origem: ${app.installerUrl || "gerenciada pela fonte"} · SHA-256: ${app.installerSha256 || "não informado"}`;
-            const installButton = document.createElement("button");
-            installButton.type = "button";
-            installButton.className = "primary-button";
-            installButton.textContent = "Instalar no Windows";
-            installButton.addEventListener("click", async () => {
-              const confirmation = [
-                `Instalar ${app.name} no Windows pela ${sourceLabel(app.source)}?`,
-                `Fonte: ${sourceLabel(app.source)}`,
-                `Publicador: ${app.publisher}`,
-                `Versão: ${app.version}`,
-                `Pacote: ${app.packageId}`,
-                `Instalador: ${app.installerUrl || "origem gerenciada pelo WinGet"}`,
-                `SHA-256: ${app.installerSha256 || "não informado"}`,
-                "",
-                "Isso instala o programa no Windows; não em um ambiente isolado do PRISMA. O Windows ainda pode pedir autorização."
-              ].join("\\n");
-              if (!window.confirm(confirmation)) return;
-              installButton.disabled = true;
-              windowsStatus.textContent = `Solicitando instalação de ${app.name} à ${sourceLabel(app.source)}...`;
+            detailText.textContent = `Fonte: ${sourceLabel(app.source)} · Publicador: ${app.publisher} · Versão: ${app.version} · Tipo: ${app.installerType || "informação indisponível"}`;
+            const actions = document.createElement("div");
+            actions.className = "store-actions";
+            if (app.source === "msstore") {
+              const openStoreButton = document.createElement("button");
+              openStoreButton.type = "button";
+              openStoreButton.className = "secondary-button";
+              openStoreButton.textContent = "Abrir na Microsoft Store do PRISMA";
+              openStoreButton.addEventListener("click", () => {
+                loadEmbeddedStore(`https://apps.microsoft.com/detail/${encodeURIComponent(app.packageId)}`);
+                $("#msstore-embedded", root).scrollIntoView({ behavior: "smooth", block: "start" });
+              });
+              actions.append(openStoreButton);
+            }
+            const addButton = document.createElement("button");
+            addButton.type = "button";
+            addButton.className = "primary-button";
+            addButton.textContent = "Adicionar ao PRISMA";
+            addButton.addEventListener("click", async () => {
+              const pageUrl = app.source === "msstore"
+                ? `https://apps.microsoft.com/detail/${encodeURIComponent(app.packageId)}`
+                : (app.homepage && app.homepage.startsWith("https://") ? app.homepage : MICROSOFT_STORE_HOME);
+              addButton.disabled = true;
+              windowsStatus.textContent = `Adicionando ${app.name} somente ao PRISMA...`;
               try {
-                const operation = await prisma.installWindowsApp(app);
-                windowsStatus.textContent = `Instalação iniciada (operação ${operation.id}).`;
-                await refreshWindowsLibrary();
+                const installedApp = await prisma.installBrowserApp({ name: app.name, url: pageUrl });
+                registerInstalledBrowserApp(installedApp);
+                addButton.textContent = "No PRISMA";
+                windowsStatus.textContent = `${app.name} foi adicionado ao PRISMA (atalho interno). Nada foi instalado no Windows.`;
+                await refreshPrismaLibrary();
               } catch (error) {
-                installButton.disabled = false;
-                windowsStatus.textContent = `Não foi possível iniciar a instalação: ${error.message}`;
+                addButton.disabled = false;
+                windowsStatus.textContent = `Não foi possível adicionar ${app.name} ao PRISMA: ${error.message}`;
               }
             });
-            details.append(detailText, installButton);
+            actions.append(addButton);
+            details.append(detailText, actions);
           } catch (error) {
             details.textContent = `Não foi possível obter detalhes confiáveis: ${error.message}`;
           } finally {
@@ -456,21 +472,10 @@ async function renderStore(root) {
 
   if (info) {
     const previousCleanup = info.cleanup;
-    const unsubscribe = prisma.onWindowsAppsEvent((payload) => {
-      if (payload.type === "operation") {
-        const operation = payload.operation;
-        windowsStatus.textContent = `${operation.packageId}${operation.progress === null ? "" : ` · ${operation.progress}%`}: ${operation.message}`;
-        prisma.listWindowsAppOperations().then(renderOperations).catch((error) => {
-          console.error("Could not refresh Windows app operations:", error.message);
-        });
-        if (operation.state !== "running") refreshWindowsLibrary().catch((error) => {
-          windowsStatus.textContent = `A operação terminou, mas não foi possível atualizar a biblioteca: ${error.message}`;
-        });
-      } else if (payload.type === "library-changed") {
-        refreshWindowsLibrary().catch((error) => {
-          windowsStatus.textContent = `Não foi possível atualizar a biblioteca: ${error.message}`;
-        });
-      }
+    const unsubscribe = prisma.onStoreAppInstalled(() => {
+      refreshPrismaLibrary().catch((error) => {
+        console.error("Could not refresh PRISMA library:", error.message);
+      });
     });
     info.cleanup = () => {
       previousCleanup?.();
@@ -479,10 +484,10 @@ async function renderStore(root) {
   }
 
   try {
-    await refreshWindowsLibrary();
-    windowsStatus.textContent = "PRISMA STORE pronta. Escolha Microsoft Store ou WinGet e pesquise programas Windows reais.";
+    await refreshPrismaLibrary();
+    windowsStatus.textContent = "Microsoft Store aberta dentro do PRISMA. Pesquise no catálogo ou navegue na loja embutida acima.";
   } catch (error) {
-    windowsStatus.textContent = `Gerenciador Windows indisponível: ${error.message}`;
+    windowsStatus.textContent = `Não foi possível carregar os apps do PRISMA: ${error.message}`;
   }
 }
 

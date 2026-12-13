@@ -37,9 +37,6 @@ contextBridge.exposeInMainWorld("prisma", {
   getWindowsAppDetails: (packageId, source) => ipcRenderer.invoke("windows-apps:details", { packageId, source }),
   listWindowsApps: () => ipcRenderer.invoke("windows-apps:library"),
   listWindowsAppOperations: () => ipcRenderer.invoke("windows-apps:operations"),
-  installWindowsApp: (details) => ipcRenderer.invoke("windows-apps:install", details),
-  updateWindowsApp: (packageId, source) => ipcRenderer.invoke("windows-apps:update", { packageId, source }),
-  uninstallWindowsApp: (packageId, source) => ipcRenderer.invoke("windows-apps:uninstall", { packageId, source }),
   openWindowsApp: (packageId, source) => ipcRenderer.invoke("windows-apps:open", { packageId, source }),
   onWindowsAppsEvent: (callback) => {
     const listener = (_event, payload) => callback(payload);
