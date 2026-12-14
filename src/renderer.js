@@ -280,6 +280,11 @@ async function renderStore(root) {
         <div><p class="start-label">MICROSOFT STORE · DENTRO DO PRISMA</p><h2>PRISMA STORE</h2><p>Navegue pela Microsoft Store completa aqui dentro — tela inicial, apps, jogos, busca e páginas de produto. Nada é instalado no Windows pelo PRISMA.</p></div>
       </header>
       <p class="store-notice">A loja abaixo é a Microsoft Store oficial (apps.microsoft.com) aberta dentro do PRISMA. Ao adicionar um app, o PRISMA guarda apenas um atalho para a página dele, que abre no navegador interno do PRISMA — nenhum programa é instalado no Windows e o botão de instalação da própria loja não é usado. Apps que só existem como programa nativo do Windows não são executados dentro do PRISMA (não há máquina virtual).</p>
+      <div class="store-tabs" role="tablist" aria-label="Seções da loja">
+        <button class="secondary-button active" id="store-tab-store-btn" type="button" role="tab" aria-selected="true">Microsoft Store</button>
+        <button class="secondary-button" id="store-tab-catalog-btn" type="button" role="tab" aria-selected="false">Catálogo e ambiente virtual</button>
+      </div>
+      <section id="store-tab-store" class="store-tab-panel">
       <div class="store-embedded" id="msstore-embedded">
         <div class="store-embedded-toolbar">
           <button class="secondary-button" type="button" data-store-home="https://apps.microsoft.com/home">Início</button>
@@ -290,6 +295,8 @@ async function renderStore(root) {
         </div>
         <div id="msstore-webview-slot"></div>
       </div>
+      </section>
+      <section id="store-tab-catalog" class="store-tab-panel" hidden>
       <h3 class="store-section-title">Pesquisar no catálogo</h3>
       <p class="store-notice">Busque no catálogo oficial para ver publicador, versão e detalhes — e adicionar o resultado ao PRISMA. A pesquisa é somente leitura: nada é instalado no Windows.</p>
       <form class="store-search" id="windows-store-search"><select class="text-input store-source-select" id="windows-store-source" aria-label="Fonte de aplicativos"><option value="" selected>Todas as fontes</option><option value="msstore">Microsoft Store</option><option value="winget">WinGet</option></select><input class="text-input" id="windows-store-query" type="search" maxlength="100" placeholder="Pesquisar aplicativos" aria-label="Pesquisar aplicativos" required /><button class="primary-button" type="submit">Pesquisar</button></form>
@@ -301,6 +308,7 @@ async function renderStore(root) {
       <h3 class="store-section-title">Ambiente virtual do PRISMA</h3>
       <p class="store-notice">Como no BlueStacks, o PRISMA tem um ambiente próprio: os apps são instalados na pasta virtual dele (Prisma/VM), com dados isolados por app, e nada é registrado no Windows. Pacotes portáteis (ZIP/EXE) são baixados, conferidos por hash e extraídos só lá dentro; instaladores de sistema (MSI/MSIX) são recusados. Apps da Microsoft Store são registrados na VM e abrem a página deles dentro do PRISMA.</p>
       <div class="store-grid" id="vm-apps"></div>
+      </section>
     </div>`;
 
   const windowsStatus = $("#windows-store-status", root);
@@ -340,6 +348,33 @@ async function renderStore(root) {
     button.addEventListener("click", () => loadEmbeddedStore(button.dataset.storeHome));
   }
   $("#msstore-reload", root).addEventListener("click", () => embeddedStore.reload());
+
+  const storeTabButton = $("#store-tab-store-btn", root);
+  const catalogTabButton = $("#store-tab-catalog-btn", root);
+  const storePanel = $("#store-tab-store", root);
+  const catalogPanel = $("#store-tab-catalog", root);
+  function activateStoreTab() {
+    storePanel.hidden = false;
+    catalogPanel.hidden = true;
+    storeTabButton.classList.add("active");
+    catalogTabButton.classList.remove("active");
+    storeTabButton.setAttribute("aria-selected", "true");
+    catalogTabButton.setAttribute("aria-selected", "false");
+  }
+  function activateCatalogTab() {
+    storePanel.hidden = true;
+    catalogPanel.hidden = false;
+    catalogTabButton.classList.add("active");
+    storeTabButton.classList.remove("active");
+    catalogTabButton.setAttribute("aria-selected", "true");
+    storeTabButton.setAttribute("aria-selected", "false");
+  }
+  storeTabButton.addEventListener("click", () => {
+    activateStoreTab();
+    const currentUrl = embeddedStore.getURL();
+    embeddedStore.loadURL(currentUrl || MICROSOFT_STORE_HOME).catch(() => {});
+  });
+  catalogTabButton.addEventListener("click", activateCatalogTab);
 
   async function refreshPrismaLibrary() {
     const apps = await prisma.listBrowserApps();
@@ -494,8 +529,8 @@ async function renderStore(root) {
               openStoreButton.className = "secondary-button";
               openStoreButton.textContent = "Abrir na Microsoft Store do PRISMA";
               openStoreButton.addEventListener("click", () => {
+                activateStoreTab();
                 loadEmbeddedStore(`https://apps.microsoft.com/detail/${encodeURIComponent(app.packageId)}`);
-                $("#msstore-embedded", root).scrollIntoView({ behavior: "smooth", block: "start" });
               });
               actions.append(openStoreButton);
             }
@@ -511,7 +546,7 @@ async function renderStore(root) {
               windowsStatus.textContent = `Instalando ${app.name} somente no ambiente virtual do PRISMA...`;
               try {
                 const installerType = String(app.installerType || "").toLowerCase();
-                const isPortable = ["portable", "zip"].includes(installerType) || /\.zip($|\?)/i.test(app.installerUrl || "");
+                const isPortable = installerType.includes("portable") || installerType === "zip" || /\.zip($|\?)/i.test(app.installerUrl || "");
                 const installedVmApp = isPortable
                   ? await prisma.installVirtualPortableApp(app)
                   : await prisma.installVirtualStoreApp(app);

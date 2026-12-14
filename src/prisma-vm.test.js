@@ -57,6 +57,7 @@ test("redirects app environment folders into the per-app virtual data directory"
 
 test("classifies only portable packages as installable in the virtual machine", () => {
   assert.equal(isPortablePackage({ installerType: "portable", installerUrl: "https://example.com/app.exe" }), true);
+  assert.equal(isPortablePackage({ installerType: "portable (zip)", installerUrl: "https://example.com/app.zip" }), true);
   assert.equal(isPortablePackage({ installerType: "zip", installerUrl: "https://example.com/app.zip" }), true);
   assert.equal(isPortablePackage({ installerType: "", installerUrl: "https://example.com/app.zip" }), true);
   assert.equal(isPortablePackage({ installerType: "msi", installerUrl: "https://example.com/app.zip" }), false);
@@ -151,6 +152,40 @@ test("launches portable apps with the virtual environment folders", async (conte
   assert.equal(removed.removed, true);
   assert.equal(vm.listApps().length, 0);
   assert.equal(fs.existsSync(vm.appDirectory("winget", "Example.App")), false);
+  vm.close();
+});
+
+test("a broken ZIP update does not delete the working app already in the VM", async (context) => {
+  const tarPath = "C:\\Windows\\System32\\tar.exe";
+  if (process.platform !== "win32" || !fs.existsSync(tarPath)) {
+    context.skip("Windows tar.exe is required for the ZIP extraction test.");
+    return;
+  }
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "prisma-vm-zip-bad-"));
+  context.after(() => fs.rmSync(staging, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(staging, "zipapp.exe"), "MZ-zip-app");
+  const goodZip = path.join(staging, "good.zip");
+  assert.equal(spawnSync(tarPath, ["-a", "-cf", goodZip, "-C", staging, "zipapp.exe"]).status, 0);
+  fs.writeFileSync(path.join(staging, "only-readme.txt"), "no exe here");
+  const badZip = path.join(staging, "bad.zip");
+  assert.equal(spawnSync(tarPath, ["-a", "-cf", badZip, "-C", staging, "only-readme.txt"]).status, 0);
+
+  let payload = fs.readFileSync(goodZip);
+  const vm = makeVm(context, { fetchImpl: async () => new Response(payload, { status: 200 }) });
+  if (!vm) return;
+  const installed = await vm.installPortable({
+    packageId: "Zip.App", source: "winget", name: "Zip App",
+    installerType: "portable (zip)", installerUrl: "https://example.com/good.zip"
+  });
+  assert.ok(fs.existsSync(installed.executablePath));
+
+  payload = fs.readFileSync(badZip);
+  await assert.rejects(() => vm.installPortable({
+    packageId: "Zip.App", source: "winget", name: "Zip App",
+    installerType: "portable (zip)", installerUrl: "https://example.com/bad.zip"
+  }), /não contém um executável/);
+  assert.ok(fs.existsSync(installed.executablePath), "previous install must survive a broken update");
+  assert.equal(vm.listApps().length, 1);
   vm.close();
 });
 

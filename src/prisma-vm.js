@@ -101,7 +101,7 @@ function validateInstallerUrl(value) {
 function isPortablePackage(details) {
   const type = String(details?.installerType || "").trim().toLowerCase();
   if (SYSTEM_INSTALLER_TYPES.has(type)) return false;
-  if (type === "portable" || type === "zip") return true;
+  if (type === "portable" || type === "zip" || type.startsWith("portable")) return true;
   const urlPath = (() => { try { return new URL(String(details?.installerUrl || "")).pathname.toLowerCase(); } catch { return ""; } })();
   return urlPath.endsWith(".zip");
 }
@@ -295,7 +295,7 @@ class PrismaVirtualMachine {
     const stagedPath = path.join(this.stagingDirectory, `${randomUUID()}${extension}`);
     const hash = createHash("sha256");
     let total = 0;
-    const writer = fs.createWriteStream(stagedPath, { flags: "wx" });
+    let writer = null;
     try {
       const reader = response.body?.getReader();
       if (!reader) {
@@ -305,6 +305,7 @@ class PrismaVirtualMachine {
         hash.update(buffer);
         await fs.promises.writeFile(stagedPath, buffer, { flag: "wx" });
       } else {
+        writer = fs.createWriteStream(stagedPath, { flags: "wx" });
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -318,9 +319,10 @@ class PrismaVirtualMachine {
         }
         writer.end();
         await new Promise((resolve, reject) => { writer.once("finish", resolve); writer.once("error", reject); });
+        writer = null;
       }
     } catch (error) {
-      writer.destroy();
+      writer?.destroy();
       await fs.promises.rm(stagedPath, { force: true }).catch(() => {});
       throw error;
     }
@@ -359,21 +361,30 @@ class PrismaVirtualMachine {
     }
     const { stagedPath, extension } = await this.downloadPackage(details);
     const { appDirectory } = this.ensureAppDirectories(source, packageId);
+    let extractDirectory = "";
     try {
-      // Reinstalação dentro da VM: limpa só a pasta deste app na VM.
-      for (const entry of await fs.promises.readdir(appDirectory).catch(() => [])) {
-        await fs.promises.rm(path.join(appDirectory, entry), { recursive: true, force: true });
-      }
       let executablePath = "";
       if (extension === ".zip") {
+        // Extrai primeiro no staging: se o pacote vier sem executável, a
+        // instalação anterior na VM é preservada em vez de ser apagada.
+        extractDirectory = path.join(this.stagingDirectory, `extract-${randomUUID()}`);
+        await fs.promises.mkdir(extractDirectory, { recursive: true });
         const listing = await this.runProcess("tar.exe", ["-tf", stagedPath]);
         validateTarEntries(listing.split("\n"));
-        await this.runProcess("tar.exe", ["-xf", stagedPath, "-C", appDirectory]);
-        const executables = await this.collectExecutables(appDirectory);
+        await this.runProcess("tar.exe", ["-xf", stagedPath, "-C", extractDirectory]);
+        const executables = await this.collectExecutables(extractDirectory);
         const leaf = packageId.split(/[._+-]/).filter(Boolean).at(-1) || "";
-        executablePath = findPortableExecutable(executables, [leaf, String(details?.name || "").split(/\s+/)[0]]);
-        if (!executablePath) throw new Error("O pacote ZIP não contém um executável para executar no ambiente virtual.");
+        const stagedExecutable = findPortableExecutable(executables, [leaf, String(details?.name || "").split(/\s+/)[0]]);
+        if (!stagedExecutable) throw new Error("O pacote ZIP não contém um executável para executar no ambiente virtual.");
+        for (const entry of await fs.promises.readdir(appDirectory).catch(() => [])) {
+          await fs.promises.rm(path.join(appDirectory, entry), { recursive: true, force: true });
+        }
+        await fs.promises.cp(extractDirectory, appDirectory, { recursive: true, force: true });
+        executablePath = path.join(appDirectory, path.relative(extractDirectory, stagedExecutable));
       } else {
+        for (const entry of await fs.promises.readdir(appDirectory).catch(() => [])) {
+          await fs.promises.rm(path.join(appDirectory, entry), { recursive: true, force: true });
+        }
         const fileName = `${sanitizeAppFolderId(source, packageId)}.exe`;
         executablePath = path.join(appDirectory, fileName);
         await fs.promises.copyFile(stagedPath, executablePath);
@@ -393,6 +404,7 @@ class PrismaVirtualMachine {
       return this.getApp(source, packageId);
     } finally {
       await fs.promises.rm(stagedPath, { force: true }).catch(() => {});
+      if (extractDirectory) await fs.promises.rm(extractDirectory, { recursive: true, force: true }).catch(() => {});
     }
   }
 
