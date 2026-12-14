@@ -79,4 +79,4 @@ button { color: inherit; }
 .store-embedded { margin:14px 0 6px; border:1px solid rgba(255,255,255,.1); border-radius:12px; overflow:hidden; background:#0a0d18; }
 .store-embedded-toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px; border-bottom:1px solid rgba(255,255,255,.08); }
 .store-embedded-status { color:var(--muted); font-size:10px; }
-.store-embedded webview { display:block; width:100%; height:540px; border:0; background:#0a0d18; }
+.store-embedded webview { display:block; width:100%; height:clamp(300px,46vh,560px); border:0; background:#0a0d18; }

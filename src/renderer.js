@@ -186,7 +186,11 @@ function makeWindow(appId) {
   windowElement.className = "prisma-window";
   windowElement.dataset.app = appId;
   const offset = (windows.size % 7) * 24;
-  windowElement.style.cssText = `left:${140 + offset}px;top:${74 + offset}px;width:min(760px,calc(100% - 230px));height:min(560px,calc(100% - 130px));z-index:${++topZ}`;
+  // A loja precisa de espaço de verdade: abre grande e quase em tela cheia
+  // (sem isso o webview da Microsoft Store era cortado pela metade).
+  windowElement.style.cssText = appId === "store"
+    ? `left:12px;top:12px;width:min(1240px,calc(100% - 24px));height:calc(100% - 24px);z-index:${++topZ}`
+    : `left:${140 + offset}px;top:${74 + offset}px;width:min(760px,calc(100% - 230px));height:min(560px,calc(100% - 130px));z-index:${++topZ}`;
   windowElement.innerHTML = `
     <div class="window-titlebar">
       <span class="window-symbol">${escapeHtml(definition.symbol)}</span><strong>${escapeHtml(definition.title)}</strong>
@@ -336,7 +340,6 @@ async function renderStore(root) {
     button.addEventListener("click", () => loadEmbeddedStore(button.dataset.storeHome));
   }
   $("#msstore-reload", root).addEventListener("click", () => embeddedStore.reload());
-  $("#msstore-embedded", root).scrollIntoView({ block: "nearest" });
 
   async function refreshPrismaLibrary() {
     const apps = await prisma.listBrowserApps();
