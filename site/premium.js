@@ -29,6 +29,7 @@
     LICENSE_BLOCKED: "Esta licença não está autorizada a acessar o Premium.",
     PURCHASE_NOT_CONFIRMED: "Compra não confirmada. Aguarde a confirmação do pagamento.",
     PREMIUM_REQUIRED: "Premium não ativado neste dispositivo.",
+    DOWNLOAD_TICKET_INVALID: "Link de download expirado ou já utilizado. Gere um novo aqui na página Premium.",
     PREMIUM_DOWNLOAD_NOT_CONFIGURED: "Download Premium ainda não configurado no servidor.",
     RATE_LIMITED: "Muitas tentativas. Aguarde alguns minutos e tente novamente."
   };
@@ -96,7 +97,22 @@
     downloadButton.disabled = true;
     try {
       const token = sessionStorage.getItem(TOKEN_KEY) || "";
-      const response = await fetch(`${apiBase}/premium/download`, { headers: { Authorization: `Bearer ${token}` } });
+      // Primeiro troca a ativação por um ticket de uso único (2 minutos):
+      // o link direto de download não serve para compartilhar com ninguém.
+      const ticketResponse = await fetch(`${apiBase}/premium/download-token`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      let ticketPayload = {};
+      try { ticketPayload = await ticketResponse.json(); } catch {}
+      if (!ticketResponse.ok || !ticketPayload.ticket) {
+        const message = errorMessages[ticketPayload.code] || ticketPayload.error || "Download não autorizado. Ative sua licença Premium primeiro.";
+        downloadStatus.textContent = message;
+        downloadStatus.className = "premium-status error";
+        if (ticketResponse.status === 401) { hideSuccess(); try { sessionStorage.removeItem(TOKEN_KEY); } catch {} }
+        return;
+      }
+      const response = await fetch(`${apiBase}/premium/download?ticket=${encodeURIComponent(ticketPayload.ticket)}`);
       if (!response.ok) {
         let payload = {};
         try { payload = await response.json(); } catch {}

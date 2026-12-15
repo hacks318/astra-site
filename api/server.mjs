@@ -197,6 +197,14 @@ function createAccountStore(databasePath) {
       expires_at INTEGER NOT NULL,
       revoked_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS premium_download_tickets (
+      id TEXT PRIMARY KEY,
+      activation_id TEXT NOT NULL REFERENCES premium_activations(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER
+    );
     CREATE TABLE IF NOT EXISTS premium_webhook_events (
       fingerprint TEXT PRIMARY KEY,
       event_type TEXT NOT NULL DEFAULT '',
@@ -697,14 +705,52 @@ export function createAstraApi({
       return true;
     }
 
-    if ((method === "GET" || method === "HEAD") && pathname === "/v1/premium/download") {
+    if (method === "POST" && pathname === "/v1/premium/download-token") {
       const activation = readActivation(request);
       if (!activation) { premiumJsonError(response, 401, "PREMIUM_REQUIRED", "Premium não ativado neste dispositivo."); return true; }
+      // Ticket de uso único e curta duração: o link de download não pode ser
+      // compartilhado — depois do primeiro uso (ou de 2 minutos) ele morre.
+      const ticket = randomBytes(32).toString("base64url");
+      const expiresAt = Date.now() + 2 * 60_000;
+      database.prepare(`
+        INSERT INTO premium_download_tickets (id, activation_id, token_hash, created_at, expires_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(randomUUID(), activation.activation_id, hashToken(ticket), Date.now(), expiresAt);
+      jsonResponse(response, 200, { ticket, expiresAt });
+      return true;
+    }
+
+    if ((method === "GET" || method === "HEAD") && pathname === "/v1/premium/download") {
+      const ticket = new URL(url, "http://localhost").searchParams.get("ticket") || "";
+      const ticketRow = /^[\w-]{40,100}$/.test(ticket)
+        ? database.prepare(`
+            SELECT t.id, t.expires_at, t.used_at
+            FROM premium_download_tickets t
+            JOIN premium_activations a ON a.id = t.activation_id
+            JOIN premium_licenses l ON l.id = a.license_id
+            LEFT JOIN premium_purchases p ON p.order_id = l.purchase_order_id
+            WHERE t.token_hash = ? AND a.revoked_at IS NULL AND l.status = 'active'
+              AND (p.order_id IS NULL OR p.status IN ('approved', 'paid', 'active'))
+          `).get(hashToken(ticket))
+        : null;
+      if (!ticketRow || ticketRow.used_at || ticketRow.expires_at <= Date.now()) {
+        premiumJsonError(response, 401, "DOWNLOAD_TICKET_INVALID", "Link de download expirado ou já utilizado. Gere um novo na página Premium.");
+        return true;
+      }
       let stat = null;
       try { stat = premiumDownloadPath ? fs.statSync(premiumDownloadPath) : null; } catch {}
       if (!stat?.isFile()) {
         premiumJsonError(response, 503, "PREMIUM_DOWNLOAD_NOT_CONFIGURED", "Download Premium não configurado no servidor.");
         return true;
+      }
+      if (method === "GET") {
+        const consumed = database.prepare(
+          "UPDATE premium_download_tickets SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?"
+        ).run(Date.now(), ticketRow.id, Date.now());
+        if (!consumed.changes) {
+          premiumJsonError(response, 401, "DOWNLOAD_TICKET_INVALID", "Link de download expirado ou já utilizado. Gere um novo na página Premium.");
+          return true;
+        }
       }
       const fileName = path.basename(premiumDownloadPath).replace(/[^\w.\- ]/g, "_") || "PRISMA-Premium.exe";
       response.writeHead(200, {

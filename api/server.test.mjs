@@ -393,9 +393,22 @@ test("premium licenses flow: webhook mints, activation gates the download, refun
     assert.equal(status.status, 200);
     assert.equal((await status.json()).premium, true);
 
-    const download = await fetch(`${api}/v1/premium/download`, { headers: { Authorization: `Bearer ${token}` } });
+    // Sem ticket o download é recusado mesmo com o token de ativação.
+    assert.equal((await fetch(`${api}/v1/premium/download`, { headers: { Authorization: `Bearer ${token}` } })).status, 401);
+
+    // Ticket de uso único: baixa uma vez e morre (não dá para compartilhar).
+    const ticketResponse = await fetch(`${api}/v1/premium/download-token`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(ticketResponse.status, 200);
+    const { ticket } = await ticketResponse.json();
+    assert.ok(ticket);
+    const download = await fetch(`${api}/v1/premium/download?ticket=${encodeURIComponent(ticket)}`);
     assert.equal(download.status, 200);
     assert.equal(await download.text(), "FAKE-PREMIUM-INSTALLER");
+    const reused = await fetch(`${api}/v1/premium/download?ticket=${encodeURIComponent(ticket)}`);
+    assert.equal(reused.status, 401);
+    assert.equal((await reused.json()).code, "DOWNLOAD_TICKET_INVALID");
 
     // Reembolso revoga a licença e invalida o token na hora.
     assert.equal((await postWebhook({ ...approvedPayload, order_status: "refunded", webhook_event_type: "order_refunded" })).status, 200);

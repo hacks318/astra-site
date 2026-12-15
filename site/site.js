@@ -93,7 +93,8 @@ document.querySelectorAll("[data-buy-premium]").forEach((button) => {
       }
     } catch {}
     if (checkoutUrl) {
-      window.open(checkoutUrl, "_blank", "noopener,noreferrer");
+      // Redirect automático ao checkout oficial da Kiwify (mesma aba).
+      window.location.href = checkoutUrl;
       return;
     }
     const note = document.getElementById("premium-note");
