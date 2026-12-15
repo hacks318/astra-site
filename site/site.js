@@ -83,7 +83,7 @@ if (year) year.textContent = String(new Date().getFullYear());
 document.querySelectorAll("[data-buy-premium]").forEach((button) => {
   button.addEventListener("click", (event) => {
     event.preventDefault();
-    const configured = String(window.PRISMA_KIWIFY_CHECKOUT_URL || "").trim();
+    const configured = String(window.PRISMA_KIWIFY_CHECKOUT_URL || "https://pay.kiwify.com.br/4trbZsQ").trim();
     let checkoutUrl = null;
     try {
       const parsed = new URL(configured);
