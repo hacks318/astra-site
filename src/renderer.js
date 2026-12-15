@@ -1025,11 +1025,63 @@ function renderTasks(root) {
 }
 
 function renderSettings(root) {
-  root.innerHTML = `<div class="app-layout"><aside class="app-sidebar"><button class="sidebar-button active">Aparência</button><button class="sidebar-button" id="settings-permissions">Permissões do computador</button></aside><section class="app-main"><div class="settings-list"><div class="setting-row"><label>Tema claro<small>Alterna a aparência do ambiente.</small></label><input id="setting-theme" type="checkbox" /></div><div class="setting-row"><label>Cor de destaque<small>Personaliza a identidade visual.</small></label><input id="setting-accent" type="color" value="#8d74ff" /></div><div class="setting-row"><label>Animações<small>Ativa transições e efeitos visuais.</small></label><input id="setting-motion" type="checkbox" checked /></div></div></section></div>`;
+  root.innerHTML = `<div class="app-layout"><aside class="app-sidebar"><button class="sidebar-button active">Aparência</button><button class="sidebar-button" id="settings-premium">Prisma OS Premium</button><button class="sidebar-button" id="settings-permissions">Permissões do computador</button></aside><section class="app-main"><div class="settings-list"><div class="setting-row"><label>Tema claro<small>Alterna a aparência do ambiente.</small></label><input id="setting-theme" type="checkbox" /></div><div class="setting-row"><label>Cor de destaque<small>Personaliza a identidade visual.</small></label><input id="setting-accent" type="color" value="#8d74ff" /></div><div class="setting-row"><label>Animações<small>Ativa transições e efeitos visuais.</small></label><input id="setting-motion" type="checkbox" checked /></div></div><div class="permission-card premium-settings-card"><strong>PRISMA OS PREMIUM</strong><small id="premium-status">Verificando o servidor...</small><label class="premium-field">Servidor de ativação<input id="premium-api" class="text-input" type="url" placeholder="https://seu-servidor" autocomplete="off" /></label><label class="premium-field">Licença individual<input id="premium-license" class="text-input" type="text" placeholder="PRISMA-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" /></label><div class="permission-actions"><button class="primary-button" id="premium-activate" type="button">ATIVAR PREMIUM</button><button class="secondary-button" id="premium-deactivate" type="button" hidden>Desativar neste computador</button></div><small>Sem licença? Use COMPRAR PREMIUM no site para concluir a compra na Kiwify. A validação acontece no servidor; a versão gratuita continua disponível sem ativação.</small></div></section></div>`;
   $("#setting-accent", root).addEventListener("input", (event) => document.documentElement.style.setProperty("--accent", event.target.value));
   $("#setting-theme", root).addEventListener("change", (event) => document.body.dataset.theme = event.target.checked ? "light" : "dark");
   $("#setting-motion", root).addEventListener("change", (event) => document.body.dataset.motion = event.target.checked ? "on" : "off");
   $("#settings-permissions", root).addEventListener("click", () => renderPermissions(root));
+  $("#settings-premium", root).addEventListener("click", () => {
+    $(".app-main", root).scrollIntoView();
+    $("#premium-license", root)?.focus();
+  });
+
+  const premiumStatus = $("#premium-status", root);
+  const premiumApiInput = $("#premium-api", root);
+  const premiumLicenseInput = $("#premium-license", root);
+  const premiumActivateButton = $("#premium-activate", root);
+  const premiumDeactivateButton = $("#premium-deactivate", root);
+  function showPremiumState(state) {
+    if (state.apiBase) premiumApiInput.value = state.apiBase;
+    if (state.premium) {
+      premiumStatus.textContent = `Premium ativado com sucesso${state.codeLast4 ? ` (licença final ${state.codeLast4})` : ""}.`;
+      premiumDeactivateButton.hidden = false;
+    } else {
+      premiumStatus.textContent = state.error
+        ? `Premium não ativado: ${state.error}`
+        : "Premium não ativado neste computador. Insira sua licença para verificar sua compra no servidor.";
+      premiumDeactivateButton.hidden = true;
+    }
+  }
+  prisma.getPremiumStatus()
+    .then(showPremiumState)
+    .catch((error) => { premiumStatus.textContent = `Premium não ativado: ${error.message}`; });
+  premiumActivateButton.addEventListener("click", async () => {
+    premiumActivateButton.disabled = true;
+    premiumStatus.textContent = "Verificando sua licença no servidor...";
+    try {
+      const state = await prisma.activatePremium({ apiBase: premiumApiInput.value.trim(), license: premiumLicenseInput.value.trim() });
+      premiumLicenseInput.value = "";
+      showPremiumState(state);
+      // showPremiumState usa o texto de sucesso quando premium=true; garante a mensagem exata:
+      premiumStatus.textContent = `Premium ativado com sucesso${state.codeLast4 ? ` (licença final ${state.codeLast4})` : ""}.`;
+    } catch (error) {
+      premiumStatus.textContent = error.message;
+    } finally {
+      premiumActivateButton.disabled = false;
+    }
+  });
+  premiumDeactivateButton.addEventListener("click", async () => {
+    premiumDeactivateButton.disabled = true;
+    try {
+      const state = await prisma.deactivatePremium();
+      showPremiumState(state);
+      premiumStatus.textContent = "Premium desativado neste computador.";
+    } catch (error) {
+      premiumStatus.textContent = error.message;
+    } finally {
+      premiumDeactivateButton.disabled = false;
+    }
+  });
 }
 
 async function renderPermissions(root) {

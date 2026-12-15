@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash, createHmac } from "node:crypto";
 import { after, test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createAstraApi } from "./server.mjs";
+import { createAstraApi, generateLicenseCode, normalizeLicenseCode, verifyKiwifySignature } from "./server.mjs";
 
 let server;
 let baseUrl;
@@ -290,5 +291,144 @@ test("chat rate limit rejects repeated requests from the same IP", async () => {
     await new Promise((resolve, reject) => {
       limitedServer.close((error) => error ? reject(error) : resolve());
     });
+  }
+});
+
+test("validates the official Kiwify webhook signature test vector", () => {
+  const body = Buffer.from('{"order_id":"9b1c2d3e-0000-4000-8000-000000000001","order_status":"paid","webhook_event_type":"order_approved"}');
+  assert.equal(verifyKiwifySignature("kiwify-token-de-teste", body, "bf18f352a4f981b91dfa3f6d8742a81080ab8c86"), true);
+  assert.equal(verifyKiwifySignature("kiwify-token-de-teste", body, "0".repeat(40)), false);
+  assert.match(generateLicenseCode(), /^PRISMA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.equal(normalizeLicenseCode("prisma-ab12-cd34"), "PRISMAAB12CD34");
+});
+
+test("premium licenses flow: webhook mints, activation gates the download, refund revokes", async () => {
+  const premiumDir = fs.mkdtempSync(path.join(os.tmpdir(), "prisma-premium-"));
+  const premiumFile = path.join(premiumDir, "PRISMA-Premium-Setup.exe");
+  fs.writeFileSync(premiumFile, "FAKE-PREMIUM-INSTALLER");
+  const deliveryCalls = [];
+  const premiumServer = createAstraApi({
+    databasePath: ":memory:",
+    ollamaUrl: "http://ollama.test",
+    kiwifyWebhookToken: "kiwify-token-de-teste",
+    premiumAdminToken: "admin-test-token",
+    premiumDownloadPath: premiumFile,
+    premiumDeliveryUrl: "https://delivery.example.test/license",
+    fetchImpl: async (url, options) => {
+      if (String(url).includes("delivery.example.test")) {
+        deliveryCalls.push(JSON.parse(options.body));
+        return Response.json({ ok: true });
+      }
+      if (String(url).endsWith("/api/tags")) return Response.json({ models: [] });
+      return Response.json({ message: { content: "oi" } });
+    },
+    rateLimit: 100
+  });
+  await new Promise((resolve) => premiumServer.listen(0, "127.0.0.1", resolve));
+  const api = `http://127.0.0.1:${premiumServer.address().port}`;
+  const sign = (raw) => createHmac("sha1", "kiwify-token-de-teste").update(raw).digest("hex");
+  const postWebhook = (payload) => {
+    const raw = JSON.stringify(payload);
+    return fetch(`${api}/v1/webhooks/kiwify?signature=${sign(raw)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: raw
+    });
+  };
+  try {
+    const approvedPayload = {
+      order_id: "order-100", order_status: "paid", webhook_event_type: "order_approved",
+      Customer: { full_name: "Comprador Teste", email: "comprador@example.com" },
+      Product: { product_name: "Prisma OS Premium" },
+      Commissions: { charge_amount: 4990 }
+    };
+    // Assinatura falsa é recusada e não cria licença.
+    const rawApproved = JSON.stringify(approvedPayload);
+    const forged = await fetch(`${api}/v1/webhooks/kiwify?signature=${"0".repeat(40)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: rawApproved
+    });
+    assert.equal(forged.status, 401);
+    assert.equal(deliveryCalls.length, 0);
+
+    // Pagamento aprovado válido: cria exatamente uma licença e entrega uma vez.
+    assert.equal((await postWebhook(approvedPayload)).status, 200);
+    assert.equal(deliveryCalls.length, 1);
+    const license = deliveryCalls[0].license;
+    assert.match(license, /^PRISMA-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    assert.equal(deliveryCalls[0].email, "comprador@example.com");
+
+    // Reenvio duplicado da Kiwify não gera outra licença.
+    const duplicate = await (await postWebhook(approvedPayload)).json();
+    assert.equal(duplicate.duplicate, true);
+    assert.equal(deliveryCalls.length, 1);
+
+    // Licença inválida não ativa.
+    const invalid = await fetch(`${api}/v1/premium/activate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license: "PRISMA-0000-0000-0000-0000" })
+    });
+    assert.equal(invalid.status, 401);
+    assert.equal((await invalid.json()).code, "INVALID_LICENSE");
+
+    // Download sem ativação é bloqueado no servidor.
+    assert.equal((await fetch(`${api}/v1/premium/download`)).status, 401);
+
+    // Ativação válida libera status e download; segunda ativação é recusada.
+    const activation = await fetch(`${api}/v1/premium/activate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license, deviceLabel: "PC do Comprador" })
+    });
+    assert.equal(activation.status, 200);
+    const { token } = await activation.json();
+    assert.ok(token);
+
+    const second = await fetch(`${api}/v1/premium/activate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license, deviceLabel: "Outro PC" })
+    });
+    assert.equal(second.status, 409);
+    assert.equal((await second.json()).code, "LICENSE_USED");
+
+    const status = await fetch(`${api}/v1/premium/status`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).premium, true);
+
+    const download = await fetch(`${api}/v1/premium/download`, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(download.status, 200);
+    assert.equal(await download.text(), "FAKE-PREMIUM-INSTALLER");
+
+    // Reembolso revoga a licença e invalida o token na hora.
+    assert.equal((await postWebhook({ ...approvedPayload, order_status: "refunded", webhook_event_type: "order_refunded" })).status, 200);
+    assert.equal((await fetch(`${api}/v1/premium/status`, { headers: { Authorization: `Bearer ${token}` } })).status, 401);
+    const afterRefund = await fetch(`${api}/v1/premium/activate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license, deviceLabel: "PC do Comprador" })
+    });
+    assert.equal(afterRefund.status, 403);
+    assert.equal((await afterRefund.json()).code, "LICENSE_BLOCKED");
+
+    // Admin pode emitir licença manual (suporte) só com o token administrativo.
+    const noAdmin = await fetch(`${api}/v1/admin/licenses`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "x@example.com" })
+    });
+    assert.equal(noAdmin.status, 401);
+    const minted = await fetch(`${api}/v1/admin/licenses`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Token": "admin-test-token" },
+      body: JSON.stringify({ email: "manual@example.com" })
+    });
+    assert.equal(minted.status, 201);
+    const mintedBody = await minted.json();
+    assert.match(mintedBody.license, /^PRISMA-/);
+    const manualActivation = await fetch(`${api}/v1/premium/activate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ license: mintedBody.license, deviceLabel: "Suporte" })
+    });
+    assert.equal(manualActivation.status, 200);
+  } finally {
+    await new Promise((resolve, reject) => {
+      premiumServer.close((error) => error ? reject(error) : resolve());
+    });
+    fs.rmSync(premiumDir, { recursive: true, force: true });
   }
 });

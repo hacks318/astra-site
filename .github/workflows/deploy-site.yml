@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PRISMA_API_BASE_URL: ${{ vars.PRISMA_API_BASE_URL }}
+      KIWIFY_CHECKOUT_URL: ${{ vars.KIWIFY_CHECKOUT_URL }}
     steps:
       - name: Check out site
         uses: actions/checkout@v4
@@ -36,7 +37,7 @@ jobs:
 
       - name: Configure PRISMA API endpoint
         run: |
-          node -e 'const fs = require("node:fs"); fs.writeFileSync("site/runtime-config.js", `window.PRISMA_API_BASE_URL = ${JSON.stringify(process.env.PRISMA_API_BASE_URL || "")};\nwindow.PRISMA_API_BASE_URL_REQUIRED = true;\n`);'
+          node -e 'const fs=require("node:fs"); fs.writeFileSync("site/runtime-config.js", `window.PRISMA_API_BASE_URL = ${JSON.stringify(process.env.PRISMA_API_BASE_URL || "")};\nwindow.PRISMA_API_BASE_URL_REQUIRED = true;\nwindow.PRISMA_KIWIFY_CHECKOUT_URL = ${JSON.stringify(process.env.KIWIFY_CHECKOUT_URL || "")};\n`);'
 
       - name: Upload site files
         uses: actions/upload-pages-artifact@v4

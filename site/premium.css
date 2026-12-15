@@ -1,0 +1,23 @@
+.premium-main { width: min(720px, calc(100% - 40px)); margin: 0 auto; padding: 56px 0 72px; }
+.premium-main h1 { margin: 10px 0 14px; font-size: clamp(34px, 6vw, 52px); letter-spacing: -2px; line-height: 1.05; }
+.premium-description { color: #a4a3b5; font-size: 16px; line-height: 1.7; max-width: 560px; }
+.premium-card { margin-top: 22px; padding: 22px; border: 1px solid rgba(255,255,255,.1); border-radius: 14px; background: rgba(13,16,30,.72); backdrop-filter: blur(14px); }
+.premium-card h2 { margin: 0 0 10px; font-size: 19px; }
+.premium-label { display: block; margin-bottom: 8px; color: #cfcbe8; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.premium-input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: rgba(6,9,18,.75); color: #fff; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; outline: none; }
+.premium-input:focus { border-color: #f0a832; box-shadow: 0 0 0 3px rgba(240,168,50,.18); }
+.premium-activate-button { width: 100%; margin-top: 14px; }
+.premium-status { min-height: 22px; margin: 12px 0 0; font-size: 13px; line-height: 1.55; color: #f3d894; }
+.premium-status.error { color: #ff9d9d; }
+.premium-status.success { color: #8ce4b5; }
+.premium-help { margin: 12px 0 0; color: #9695a9; font-size: 12px; line-height: 1.6; }
+.premium-steps { margin: 0 0 18px; padding-left: 20px; color: #c6c3d9; font-size: 14px; line-height: 1.8; }
+.premium-success { border-color: rgba(140,228,181,.35); }
+.premium-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.premium-ghost-button { min-height: 42px; padding: 0 16px; border: 1px solid rgba(255,255,255,.16); border-radius: 9px; background: rgba(255,255,255,.05); color: #d8d5ee; font-size: 12px; font-weight: 700; cursor: pointer; }
+.premium-ghost-button:hover { background: rgba(255,255,255,.1); }
+@media (max-width: 760px) {
+  .premium-main { padding-top: 36px; }
+  .premium-card { padding: 18px; }
+  .premium-actions .buy-premium-button { width: 100%; }
+}

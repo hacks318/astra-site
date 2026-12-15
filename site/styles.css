@@ -33,6 +33,12 @@ nav a, .language-button { text-decoration: none; transition: color .2s; }
 nav a:hover, .language-button:hover { color: #fff; }
 .language-button { padding: 7px 9px; border: 1px solid #282638; border-radius: 7px; background: #11121c; color: #d0c5eb; font-size: 10px; cursor: pointer; }
 .nav-download { padding: 11px 16px; border: 1px solid #654d96; border-radius: 8px; background: #211833; color: #dfd0ff; font-weight: 600; }
+.nav-buy-premium { border-color: #8a6a1f; background: linear-gradient(125deg, #ffd76a, #f0a832); color: #241a05; font-weight: 800; letter-spacing: .02em; }
+.buy-premium-button { display: inline-flex; min-height: 49px; align-items: center; justify-content: center; gap: 10px; padding: 0 22px; border: 1px solid #8a6a1f; border-radius: 9px; background: linear-gradient(125deg, #ffd76a, #f0a832); box-shadow: 0 9px 30px #f0a83233; color: #241a05; font-size: 13px; font-weight: 800; letter-spacing: .04em; cursor: pointer; transition: transform .18s, filter .18s; }
+.buy-premium-button:hover { transform: translateY(-2px); filter: brightness(1.07); }
+.buy-premium-inline { min-height: 32px; padding: 0 14px; font-size: 11px; vertical-align: middle; }
+.premium-note { max-width: 520px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid #8a6a1f66; border-radius: 9px; background: #f0a83214; color: #f3d894; font-size: 12px; line-height: 1.6; }
+.premium-note a { color: #ffd76a; text-decoration: underline; }
 .hero { display: grid; width: min(1120px, calc(100% - 48px)); min-height: 510px; margin: auto; grid-template-columns: 1.1fr .9fr; align-items: center; gap: 45px; padding: 55px 0 45px; }
 .hero-copy { position: relative; z-index: 1; }
 .eyebrow { display: flex; align-items: center; gap: 9px; margin: 0 0 18px; color: #a994cf; font-size: 10px; font-weight: 700; letter-spacing: 1.8px; }

@@ -744,6 +744,95 @@ async function accountRequest(account, route, options = {}) {
   return result;
 }
 
+function getPremiumSettings(settings = readSettings()) {
+  if (!settings.premium?.encryptedToken) return null;
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("A proteção do Premium no Windows não está disponível.");
+  }
+  return {
+    apiBase: settings.premium.apiBase || "",
+    codeLast4: settings.premium.codeLast4 || "",
+    token: safeStorage.decryptString(Buffer.from(settings.premium.encryptedToken, "base64"))
+  };
+}
+
+async function premiumRequest(apiBase, route, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${apiBase}${route}`, {
+      method: options.method || "GET",
+      headers: {
+        ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+        ...(options.body === undefined ? {} : { "Content-Type": "application/json" })
+      },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: AbortSignal.timeout(30_000)
+    });
+  } catch (error) {
+    throw new Error(`Não foi possível conectar ao servidor Premium: ${error.message}`);
+  }
+  let result;
+  try { result = await response.json(); } catch {
+    throw new Error("O servidor Premium retornou uma resposta inválida.");
+  }
+  if (!response.ok) {
+    const requestError = new Error(result.error || `O servidor Premium respondeu ${response.status}.`);
+    requestError.code = result.code || "";
+    requestError.status = response.status;
+    throw requestError;
+  }
+  return result;
+}
+
+ipcMain.handle("premium:status", async (event) => {
+  requireMainAppEvent(event);
+  const stored = getPremiumSettings();
+  if (!stored) return { premium: false, apiBase: "" };
+  try {
+    const result = await premiumRequest(stored.apiBase, "/v1/premium/status", { token: stored.token });
+    return { premium: Boolean(result.premium), codeLast4: result.codeLast4 || stored.codeLast4, apiBase: stored.apiBase };
+  } catch (error) {
+    return { premium: false, apiBase: stored.apiBase, codeLast4: stored.codeLast4, error: error.message };
+  }
+});
+
+ipcMain.handle("premium:activate", async (event, input) => {
+  requireMainAppEvent(event);
+  const apiBase = validateAccountApiBase(input?.apiBase);
+  const license = String(input?.license || "").trim();
+  if (!license || license.length > 80) throw new Error("Informe sua licença individual do Premium.");
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("A proteção do Premium no Windows não está disponível.");
+  }
+  const result = await premiumRequest(apiBase, "/v1/premium/activate", {
+    method: "POST",
+    body: { license, deviceLabel: "PRISMA OS no Windows" }
+  });
+  const settings = readSettings();
+  settings.premium = {
+    apiBase,
+    codeLast4: result.codeLast4 || "",
+    encryptedToken: safeStorage.encryptString(result.token).toString("base64"),
+    activatedAt: new Date().toISOString()
+  };
+  writeSettings(settings);
+  return { premium: true, codeLast4: result.codeLast4 || "", apiBase };
+});
+
+ipcMain.handle("premium:deactivate", async (event) => {
+  requireMainAppEvent(event);
+  const stored = getPremiumSettings();
+  if (stored) {
+    try {
+      await premiumRequest(stored.apiBase, "/v1/premium/deactivate", { method: "POST", token: stored.token });
+    } catch {}
+  }
+  const settings = readSettings();
+  delete settings.premium;
+  writeSettings(settings);
+  return { premium: false };
+});
+
 ipcMain.handle("account:get", (event) => {
   requireMainAppEvent(event);
   const account = getAccountSettings();

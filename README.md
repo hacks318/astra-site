@@ -19,6 +19,29 @@ O catálogo pode listar pacotes cuja página não tem versão web executável; n
 
 O Navegador também pode salvar sites HTTPS como atalhos web no Menu Iniciar do PRISMA — o mesmo mecanismo usado pelo botão “Adicionar ao PRISMA” da loja. Eles são apenas atalhos dentro do PRISMA; não são programas Windows nem contam como instalações nativas.
 
+## Prisma OS Premium (vendas e licenças)
+
+O site tem o botão **COMPRAR PREMIUM**, que abre o checkout oficial da Kiwify quando a variável `KIWIFY_CHECKOUT_URL` está configurada no GitHub Pages (Settings → Secrets and variables → Actions → Variables). Sem essa variável, o botão apenas avisa que o checkout ainda está sendo configurado — nenhum link de pagamento é inventado.
+
+Ao concluir uma compra, a Kiwify chama o webhook do servidor (`POST /v1/webhooks/kiwify?signature=...`, HMAC-SHA1 do corpo cru com o token do webhook, conforme a documentação oficial). Somente `order_approved`/`paid` cria uma licença individual (`PRISMA-XXXX-XXXX-XXXX-XXXX`, guardada no servidor somente como hash SHA-256 com pepper opcional); eventos duplicados são ignorados, reembolso/chargeback revoga a licença e os tokens dela na hora, e tentativas falsas de assinatura recebem 401. Se `PRISMA_PREMIUM_DELIVERY_URL` estiver configurada, a licença nova é entregue a esse serviço do proprietário (e-mail transacional); o servidor não envia e-mail por conta própria.
+
+Ativação e entrega:
+
+- `POST /v1/premium/validate` — confere uma licença sem consumir ativação (rate-limitado).
+- `POST /v1/premium/activate` — valida no servidor e emite um token de ativação (hash no banco, 30 dias, limite de dispositivos padrão 1).
+- `GET /v1/premium/status` e `POST /v1/premium/deactivate` — estado/revogação da ativação atual.
+- `GET /v1/premium/download` — só com token de ativação válido; serve o arquivo de `PRISMA_PREMIUM_DOWNLOAD_PATH` como anexo. Sem ativação: 401. Sem arquivo configurado: 503.
+- `POST /v1/admin/licenses` — emissão manual de suporte, somente com o header `X-Admin-Token` (`PRISMA_ADMIN_TOKEN`).
+
+Páginas e telas: `site/premium.html` (ativar licença e baixar, com o token revalidado no servidor via `/premium/status`), botão COMPRAR PREMIUM no site e seção Premium em Configurações no aplicativo (token guardado criptografado via `safeStorage`). A versão gratuita e as funcionalidades existentes não mudam.
+
+**Pendências do responsável (não automatizáveis por aqui):**
+
+1. No seu Chrome (sua conta pessoal), entrar na Kiwify e criar o produto **Prisma OS Premium** com preço e condições escolhidos por você.
+2. Copiar a URL verdadeira do checkout para a variável `KIWIFY_CHECKOUT_URL` do GitHub Pages.
+3. Em Apps → Webhooks da Kiwify, cadastrar `https://SEU_DOMINIO/v1/webhooks/kiwify` nos eventos de compra aprovada, reembolso e chargeback (e renovações, se assinatura), com um token longo e aleatório; colocar o mesmo token em `KIWIFY_WEBHOOK_TOKEN` no servidor.
+4. Colocar o instalador Premium no caminho de `PRISMA_PREMIUM_DOWNLOAD_PATH` do servidor e configurar `PRISMA_API_BASE_URL` no GitHub Pages.
+
 ## Gerar o instalador
 
 ```powershell

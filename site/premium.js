@@ -1,0 +1,159 @@
+// Ativação do Prisma OS Premium: a licença é validada no servidor e o
+// download Premium só é entregue com o token de ativação emitido pelo
+// servidor. Nenhuma decisão de acesso é tomada apenas pelo navegador.
+(() => {
+  const configuredApiBase = String(window.PRISMA_API_BASE_URL || window.ASTRA_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  const githubPages = location.hostname === "github.io" || location.hostname.endsWith(".github.io");
+  const apiBase = configuredApiBase || (
+    window.PRISMA_API_BASE_URL_REQUIRED || window.ASTRA_API_BASE_URL_REQUIRED || githubPages
+      ? ""
+      : `${location.origin}/v1`
+  );
+
+  const form = document.getElementById("premium-form");
+  const licenseInput = document.getElementById("license-input");
+  const activateButton = document.getElementById("premium-activate");
+  const statusEl = document.getElementById("premium-status");
+  const serverNote = document.getElementById("premium-server-note");
+  const successPanel = document.getElementById("premium-success");
+  const successCode = document.getElementById("premium-code");
+  const downloadButton = document.getElementById("premium-download");
+  const downloadStatus = document.getElementById("premium-download-status");
+  const deactivateButton = document.getElementById("premium-deactivate");
+  if (!form || !licenseInput) return;
+
+  const TOKEN_KEY = "prismaPremiumToken";
+  const errorMessages = {
+    INVALID_LICENSE: "Não foi possível validar sua licença.",
+    LICENSE_USED: "Esta licença já está vinculada a uma ativação.",
+    LICENSE_BLOCKED: "Esta licença não está autorizada a acessar o Premium.",
+    PURCHASE_NOT_CONFIRMED: "Compra não confirmada. Aguarde a confirmação do pagamento.",
+    PREMIUM_REQUIRED: "Premium não ativado neste dispositivo.",
+    PREMIUM_DOWNLOAD_NOT_CONFIGURED: "Download Premium ainda não configurado no servidor.",
+    RATE_LIMITED: "Muitas tentativas. Aguarde alguns minutos e tente novamente."
+  };
+
+  function setStatus(message, kind = "") {
+    statusEl.textContent = message || "";
+    statusEl.className = `premium-status${kind ? ` ${kind}` : ""}`;
+  }
+
+  function showSuccess(codeLast4) {
+    successPanel.hidden = false;
+    successCode.textContent = codeLast4 ? ` (licença final ${codeLast4})` : "";
+    downloadButton.disabled = false;
+  }
+
+  function hideSuccess() {
+    successPanel.hidden = true;
+    downloadButton.disabled = true;
+  }
+
+  async function request(route, options = {}) {
+    const response = await fetch(`${apiBase}${route}`, options);
+    let payload = {};
+    try { payload = await response.json(); } catch {}
+    return { ok: response.ok, status: response.status, payload };
+  }
+
+  if (!apiBase) {
+    serverNote.hidden = false;
+    activateButton.disabled = true;
+    licenseInput.disabled = true;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!apiBase) return;
+    const license = licenseInput.value.trim();
+    if (!license) { setStatus("Insira sua licença individual para continuar.", "error"); licenseInput.focus(); return; }
+    activateButton.disabled = true;
+    setStatus("Verificando sua licença no servidor...");
+    try {
+      const { ok, payload } = await request("/premium/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ license, deviceLabel: "Navegador" })
+      });
+      if (!ok || !payload.token) {
+        const message = errorMessages[payload.code] || payload.error || "Não foi possível validar sua licença.";
+        setStatus(message, "error");
+        return;
+      }
+      try { sessionStorage.setItem(TOKEN_KEY, payload.token); } catch {}
+      setStatus("Premium ativado com sucesso.", "success");
+      showSuccess(payload.codeLast4);
+    } catch (error) {
+      setStatus(`Não foi possível conectar ao servidor de ativação: ${error.message}`, "error");
+    } finally {
+      activateButton.disabled = false;
+    }
+  });
+
+  downloadButton.addEventListener("click", async () => {
+    downloadStatus.textContent = "Preparando seu download Premium...";
+    downloadStatus.className = "premium-status";
+    downloadButton.disabled = true;
+    try {
+      const token = sessionStorage.getItem(TOKEN_KEY) || "";
+      const response = await fetch(`${apiBase}/premium/download`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) {
+        let payload = {};
+        try { payload = await response.json(); } catch {}
+        const message = errorMessages[payload.code] || payload.error || "Download não autorizado. Ative sua licença Premium primeiro.";
+        downloadStatus.textContent = message;
+        downloadStatus.className = "premium-status error";
+        if (response.status === 401) { hideSuccess(); try { sessionStorage.removeItem(TOKEN_KEY); } catch {} }
+        return;
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const fileName = disposition.match(/filename="([^"]+)"/)?.[1] || "PRISMA-Premium-Setup.exe";
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      downloadStatus.textContent = "Download iniciado. Siga as orientações de instalação do instalador Premium.";
+      downloadStatus.className = "premium-status success";
+    } catch (error) {
+      downloadStatus.textContent = `Não foi possível baixar o Premium: ${error.message}`;
+      downloadStatus.className = "premium-status error";
+    } finally {
+      downloadButton.disabled = false;
+    }
+  });
+
+  deactivateButton.addEventListener("click", async () => {
+    const token = sessionStorage.getItem(TOKEN_KEY) || "";
+    try {
+      if (apiBase && token) {
+        await fetch(`${apiBase}/premium/deactivate`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      }
+    } catch {}
+    try { sessionStorage.removeItem(TOKEN_KEY); } catch {}
+    hideSuccess();
+    setStatus("Premium desativado neste navegador. Sua licença continua válida para nova ativação conforme o limite de dispositivos.");
+  });
+
+  // Restaura a sessão apenas pelo servidor: o token salvo é revalidado em
+  // /v1/premium/status antes de liberar qualquer botão de download.
+  (async () => {
+    const token = (() => { try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } })();
+    if (!apiBase || !token) return;
+    try {
+      const response = await fetch(`${apiBase}/premium/status`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error("invalid");
+      const payload = await response.json();
+      if (payload.premium) {
+        setStatus("Premium ativado com sucesso.", "success");
+        showSuccess(payload.codeLast4);
+      }
+    } catch {
+      try { sessionStorage.removeItem(TOKEN_KEY); } catch {}
+    }
+  })();
+})();

@@ -76,3 +76,38 @@ if (year) year.textContent = String(new Date().getFullYear());
   step();
   window.addEventListener("resize", () => { resize(); if (reducedMotion) draw(); }, { passive: true });
 })();
+
+// COMPRAR PREMIUM: abre o checkout oficial da Kiwify configurado no servidor
+// (window.PRISMA_KIWIFY_CHECKOUT_URL, injetado no deploy a partir da variável
+// KIWIFY_CHECKOUT_URL). Sem checkout configurado, nenhum link é inventado.
+document.querySelectorAll("[data-buy-premium]").forEach((button) => {
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    const configured = String(window.PRISMA_KIWIFY_CHECKOUT_URL || "").trim();
+    let checkoutUrl = null;
+    try {
+      const parsed = new URL(configured);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol === "https:" && (host === "kiwify.com.br" || host.endsWith(".kiwify.com.br") || host === "kiwify.app" || host.endsWith(".kiwify.app"))) {
+        checkoutUrl = parsed.href;
+      }
+    } catch {}
+    if (checkoutUrl) {
+      window.open(checkoutUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const note = document.getElementById("premium-note");
+    const message = "O checkout do Prisma OS Premium ainda está sendo configurado. Já comprou? Ative sua licença na página Premium.";
+    if (note) {
+      note.hidden = false;
+      note.innerHTML = "";
+      note.append(message + " ");
+      const link = document.createElement("a");
+      link.href = "./premium.html";
+      link.textContent = "Ativar com minha licença";
+      note.append(link);
+    } else {
+      window.location.href = "./premium.html";
+    }
+  });
+});

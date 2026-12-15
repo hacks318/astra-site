@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Ative o Prisma OS Premium com sua licença individual." />
+    <meta name="theme-color" content="#080b18" />
+    <title>Prisma OS Premium — Ativar licença</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./premium.css" />
+  </head>
+  <body>
+    <div class="tech-bg" aria-hidden="true">
+      <canvas id="tech-bg-canvas"></canvas>
+      <span class="tech-orb tech-orb-violet"></span>
+      <span class="tech-orb tech-orb-cyan"></span>
+      <span class="tech-orb tech-orb-magenta"></span>
+    </div>
+    <header class="topbar">
+      <a class="brand" href="./index.html" aria-label="Voltar ao site PRISMA"><span class="brand-mark">P</span><span>PRISMA</span></a>
+      <nav aria-label="Navegação principal">
+        <a href="./index.html">Início</a>
+        <a class="nav-download nav-buy-premium" href="#comprar" data-buy-premium>COMPRAR PREMIUM</a>
+        <a class="nav-download" href="./index.html#recursos">Baixar grátis</a>
+      </nav>
+    </header>
+    <main class="premium-main">
+      <p class="eyebrow"><span class="live-dot"></span>PRISMA OS PREMIUM</p>
+      <h1>Ative sua versão Premium.</h1>
+      <p class="premium-description">Insira sua licença individual para verificar sua compra e liberar o acesso às funcionalidades Premium.</p>
+
+      <form id="premium-form" class="premium-card" novalidate>
+        <label class="premium-label" for="license-input">Sua licença individual</label>
+        <input id="license-input" class="premium-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="PRISMA-XXXX-XXXX-XXXX-XXXX" required />
+        <button id="premium-activate" class="buy-premium-button premium-activate-button" type="submit">ATIVAR PREMIUM</button>
+        <p id="premium-status" class="premium-status" role="status" aria-live="polite"></p>
+        <p id="premium-server-note" class="premium-help" hidden>O servidor de ativação ainda não foi configurado neste site. Tente novamente mais tarde.</p>
+      </form>
+
+      <section id="premium-success" class="premium-card premium-success" hidden>
+        <h2>Premium ativado com sucesso<span id="premium-code"></span>.</h2>
+        <p class="premium-help">Sua licença foi verificada pelo servidor. Baixe o instalador Premium ou ative a mesma licença no aplicativo Prisma OS (Configurações → Premium).</p>
+        <div class="premium-actions">
+          <button id="premium-download" class="buy-premium-button" type="button">Baixar o Prisma OS Premium</button>
+          <button id="premium-deactivate" class="premium-ghost-button" type="button">Desativar neste navegador</button>
+        </div>
+        <p id="premium-download-status" class="premium-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="premium-card">
+        <h2>Ainda não tem uma licença?</h2>
+        <ol class="premium-steps">
+          <li>Clique em <strong>COMPRAR PREMIUM</strong> e conclua a compra no checkout oficial da Kiwify.</li>
+          <li>Aguarde a confirmação do pagamento — é ela que libera a sua licença individual.</li>
+          <li>Volte aqui, insira a licença recebida e baixe o Prisma OS Premium.</li>
+        </ol>
+        <button class="buy-premium-button" type="button" data-buy-premium>COMPRAR PREMIUM</button>
+        <p class="premium-help">A versão gratuita continua disponível para todos, sem licença. A validação é feita no servidor: só licenças de compras aprovadas liberam o Premium e o download protegido.</p>
+      </section>
+    </main>
+    <footer class="footer"><a class="brand footer-brand" href="./index.html"><span class="brand-mark">P</span><span>PRISMA</span></a><p>Um novo ecossistema para tecnologia.</p><span>© <span id="year"></span> PRISMA</span></footer>
+    <script src="./runtime-config.js"></script>
+    <script src="./site.js" defer></script>
+    <script src="./premium.js" defer></script>
+  </body>
+</html>

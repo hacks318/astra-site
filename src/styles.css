@@ -93,3 +93,6 @@ button { color: inherit; }
 .store-embedded-toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px; border-bottom:1px solid rgba(255,255,255,.08); flex:0 0 auto; }
 .store-embedded-status { color:var(--muted); font-size:10px; }
 .store-embedded webview { display:block; width:100%; height:100%; min-height:280px; border:0; background:#0a0d18; }
+.premium-settings-card { margin-top:14px; }
+.premium-field { display:block; margin:8px 0; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+.premium-field input { display:block; width:100%; margin-top:4px; text-transform:uppercase; }

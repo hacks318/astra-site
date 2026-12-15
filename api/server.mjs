@@ -1,5 +1,5 @@
 ﻿import http from "node:http";
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
@@ -162,12 +162,106 @@ function createAccountStore(databasePath) {
       content TEXT NOT NULL,
       PRIMARY KEY(conversation_id, position)
     );
+    CREATE TABLE IF NOT EXISTS premium_purchases (
+      order_id TEXT PRIMARY KEY,
+      subscription_id TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      product_name TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL,
+      amount_centavos INTEGER,
+      payment_method TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS premium_purchases_subscription
+      ON premium_purchases(subscription_id);
+    CREATE TABLE IF NOT EXISTS premium_licenses (
+      id TEXT PRIMARY KEY,
+      code_hash TEXT NOT NULL UNIQUE,
+      code_last4 TEXT NOT NULL,
+      purchase_order_id TEXT REFERENCES premium_purchases(order_id) ON DELETE SET NULL,
+      subscription_id TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      max_activations INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS premium_licenses_subscription
+      ON premium_licenses(subscription_id);
+    CREATE TABLE IF NOT EXISTS premium_activations (
+      id TEXT PRIMARY KEY,
+      license_id TEXT NOT NULL REFERENCES premium_licenses(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      device_label TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      revoked_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS premium_webhook_events (
+      fingerprint TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL DEFAULT '',
+      order_id TEXT NOT NULL DEFAULT '',
+      received_at INTEGER NOT NULL
+    );
   `);
   return database;
 }
 
 function hashToken(token) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+const LICENSE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const PREMIUM_ACTIVATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function normalizeLicenseCode(value) {
+  return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function generateLicenseCode() {
+  const groups = [];
+  for (let g = 0; g < 4; g++) {
+    let group = "";
+    while (group.length < 4) {
+      for (const byte of randomBytes(8)) {
+        if (byte < 248 && group.length < 4) group += LICENSE_CODE_ALPHABET[byte % LICENSE_CODE_ALPHABET.length];
+      }
+    }
+    groups.push(group);
+  }
+  return `PRISMA-${groups.join("-")}`;
+}
+
+function hashLicenseCode(code, pepper = "") {
+  const normalized = normalizeLicenseCode(code);
+  return createHash("sha256").update(pepper ? `${pepper}:${normalized}` : normalized).digest("hex");
+}
+
+// Kiwify: signature = HMAC-SHA1(token do webhook, corpo cru) em hex minúsculo,
+// enviado como ?signature= na URL. Vetor oficial:
+// token "kiwify-token-de-teste" + corpo de teste -> bf18f352...860
+function verifyKiwifySignature(token, rawBody, signature) {
+  const received = String(signature || "").trim().toLowerCase();
+  if (!received || received.length !== 40 || !/^[a-f0-9]+$/.test(received)) return false;
+  const expected = createHmac("sha1", String(token || "")).update(rawBody).digest("hex");
+  const receivedBuffer = Buffer.from(received, "utf8");
+  const expectedBuffer = Buffer.from(expected, "utf8");
+  return receivedBuffer.length === expectedBuffer.length && timingSafeEqual(receivedBuffer, expectedBuffer);
+}
+
+async function readRawBody(request, maxBytes = 1_000_000) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBytes) {
+      const error = new Error("A solicitação excede o limite permitido.");
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function validEmail(value) {
@@ -276,11 +370,18 @@ export function createAstraApi({
   openAiApiKey = process.env.OPENAI_API_KEY || "",
   databasePath = process.env.ASTRA_DATABASE_PATH || path.join(process.env.ASTRA_DATA_DIR || "data", "astra.sqlite"),
   siteDirectory = process.env.ASTRA_SITE_DIR || "",
-  webOrigins = (process.env.ASTRA_WEB_ORIGINS || "https://hacks318.github.io,http://localhost:3000,http://127.0.0.1:5500")
-    .split(",").map((origin) => origin.trim()).filter(Boolean)
+  webOrigins = (process.env.ASTRA_WEB_ORIGINS || process.env.PRISMA_WEB_ORIGINS || "https://hacks318.github.io,http://localhost:3000,http://127.0.0.1:5500")
+    .split(",").map((origin) => origin.trim()).filter(Boolean),
+  kiwifyWebhookToken = process.env.KIWIFY_WEBHOOK_TOKEN || "",
+  premiumAdminToken = process.env.PRISMA_ADMIN_TOKEN || process.env.ASTRA_ADMIN_TOKEN || "",
+  premiumDownloadPath = process.env.PRISMA_PREMIUM_DOWNLOAD_PATH || process.env.ASTRA_PREMIUM_DOWNLOAD_PATH || "",
+  premiumDeliveryUrl = process.env.PRISMA_PREMIUM_DELIVERY_URL || "",
+  licensePepper = process.env.PRISMA_LICENSE_PEPPER || "",
+  premiumMaxActivations = Number.parseInt(process.env.PRISMA_PREMIUM_MAX_ACTIVATIONS || "1", 10) || 1
 } = {}) {
   const allowRequest = createRateLimiter({ limit: rateLimit });
   const allowAccountRequest = createRateLimiter({ limit: 6, windowMs: 15 * 60_000 });
+  const allowPremiumAttempt = createRateLimiter({ limit: 10, windowMs: 15 * 60_000 });
   const database = createAccountStore(databasePath);
   const resolvedSiteDirectory = siteDirectory ? fs.realpathSync(siteDirectory) : "";
   let activeRequests = 0;
@@ -291,7 +392,7 @@ export function createAstraApi({
       response.setHeader("Access-Control-Allow-Origin", origin);
       response.setHeader("Vary", "Origin");
       response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-      response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Admin-Token");
       response.setHeader("Access-Control-Max-Age", "600");
     }
   }
@@ -330,6 +431,301 @@ export function createAstraApi({
       return null;
     }
     return user;
+  }
+
+  function upsertPurchase({ orderId, subscriptionId = "", email = "", productName = "", status, amountCentavos = null, paymentMethod = "" }) {
+    const now = Date.now();
+    database.prepare(`
+      INSERT INTO premium_purchases (order_id, subscription_id, email, product_name, status, amount_centavos, payment_method, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(order_id) DO UPDATE SET
+        subscription_id = CASE WHEN excluded.subscription_id != '' THEN excluded.subscription_id ELSE premium_purchases.subscription_id END,
+        email = CASE WHEN excluded.email != '' THEN excluded.email ELSE premium_purchases.email END,
+        product_name = excluded.product_name,
+        status = excluded.status,
+        amount_centavos = COALESCE(excluded.amount_centavos, premium_purchases.amount_centavos),
+        payment_method = excluded.payment_method,
+        updated_at = excluded.updated_at
+    `).run(orderId, subscriptionId, email, productName, status, amountCentavos, paymentMethod, now, now);
+  }
+
+  function mintLicenseForPurchase({ orderId, subscriptionId = "" }) {
+    const bySubscription = subscriptionId
+      ? database.prepare("SELECT * FROM premium_licenses WHERE subscription_id = ?").get(subscriptionId)
+      : null;
+    if (bySubscription) return { created: false, license: bySubscription };
+    const byOrder = database.prepare("SELECT * FROM premium_licenses WHERE purchase_order_id = ?").get(orderId);
+    if (byOrder) return { created: false, license: byOrder };
+    const purchase = database.prepare("SELECT * FROM premium_purchases WHERE order_id = ?").get(orderId);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const code = generateLicenseCode();
+      const codeHash = hashLicenseCode(code, licensePepper);
+      try {
+        const id = randomUUID();
+        database.prepare(`
+          INSERT INTO premium_licenses (id, code_hash, code_last4, purchase_order_id, subscription_id, email, status, max_activations, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)
+        `).run(id, codeHash, code.slice(-4), orderId, subscriptionId, purchase?.email || "", premiumMaxActivations, Date.now());
+        return { created: true, code, license: database.prepare("SELECT * FROM premium_licenses WHERE id = ?").get(id) };
+      } catch (error) {
+        if (!String(error.message).includes("UNIQUE constraint failed")) throw error;
+      }
+    }
+    throw new Error("Não foi possível gerar uma licença única.");
+  }
+
+  async function deliverLicense(email, code, orderId) {
+    if (!premiumDeliveryUrl || !email || !code) return;
+    try {
+      await fetchImpl(premiumDeliveryUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, license: code, orderId }),
+        signal: AbortSignal.timeout(15_000)
+      });
+    } catch (error) {
+      console.error(`Falha ao entregar a licença do pedido ${orderId}: ${error.message}`);
+    }
+  }
+
+  function revokeLicensesForOrder(orderId, subscriptionId = "") {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const licenses = subscriptionId
+        ? database.prepare("SELECT id FROM premium_licenses WHERE purchase_order_id = ? OR subscription_id = ?").all(orderId, subscriptionId)
+        : database.prepare("SELECT id FROM premium_licenses WHERE purchase_order_id = ?").all(orderId);
+      const now = Date.now();
+      for (const license of licenses) {
+        database.prepare("UPDATE premium_licenses SET status = 'revoked' WHERE id = ?").run(license.id);
+        database.prepare("UPDATE premium_activations SET revoked_at = ? WHERE license_id = ? AND revoked_at IS NULL").run(now, license.id);
+      }
+      database.exec("COMMIT");
+    } catch (error) {
+      try { database.exec("ROLLBACK"); } catch {}
+      throw error;
+    }
+  }
+
+  function evaluateLicenseCode(codeValue) {
+    const normalized = normalizeLicenseCode(codeValue);
+    if (!/^PRISMA[A-Z0-9]{16}$/.test(normalized)) {
+      return { ok: false, status: 401, code: "INVALID_LICENSE", message: "Não foi possível validar sua licença." };
+    }
+    const license = database.prepare(`
+      SELECT l.*, p.status AS purchase_status
+      FROM premium_licenses l LEFT JOIN premium_purchases p ON p.order_id = l.purchase_order_id
+      WHERE l.code_hash = ?
+    `).get(hashLicenseCode(normalized, licensePepper));
+    if (!license) {
+      return { ok: false, status: 401, code: "INVALID_LICENSE", message: "Não foi possível validar sua licença." };
+    }
+    if (license.status === "revoked" || license.status === "blocked") {
+      return { ok: false, status: 403, code: "LICENSE_BLOCKED", message: "Esta licença não está autorizada a acessar o Premium." };
+    }
+    if (license.purchase_order_id && !["approved", "paid", "active"].includes(license.purchase_status)) {
+      return { ok: false, status: 403, code: "PURCHASE_NOT_CONFIRMED", message: "Compra não confirmada. Aguarde a confirmação do pagamento." };
+    }
+    return { ok: true, license };
+  }
+
+  function readActivation(request) {
+    const authorization = request.headers.authorization;
+    if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) return null;
+    const token = authorization.slice(7);
+    if (!/^[\w-]{40,100}$/.test(token)) return null;
+    const activation = database.prepare(`
+      SELECT a.id AS activation_id, a.expires_at, a.revoked_at, a.device_label,
+        l.id AS license_id, l.code_last4, l.status AS license_status, l.max_activations,
+        p.status AS purchase_status
+      FROM premium_activations a
+      JOIN premium_licenses l ON l.id = a.license_id
+      LEFT JOIN premium_purchases p ON p.order_id = l.purchase_order_id
+      WHERE a.token_hash = ?
+    `).get(hashToken(token));
+    if (!activation || activation.revoked_at || activation.expires_at <= Date.now()) return null;
+    if (activation.license_status !== "active") return null;
+    if (activation.purchase_status && !["approved", "paid", "active"].includes(activation.purchase_status)) return null;
+    return activation;
+  }
+
+  function premiumJsonError(response, status, code, message) {
+    jsonResponse(response, status, { premium: false, valid: false, code, error: message });
+  }
+
+  async function handlePremiumRequest(request, response) {
+    const { method, url } = request;
+    const pathname = String(url || "").split("?")[0];
+
+    if (method === "POST" && pathname === "/v1/webhooks/kiwify") {
+      if (!kiwifyWebhookToken) {
+        jsonResponse(response, 503, { error: "Webhook não configurado no servidor." });
+        return true;
+      }
+      if (!String(request.headers["content-type"] || "").includes("application/json")) {
+        jsonResponse(response, 415, { error: "Envie os dados como application/json." });
+        return true;
+      }
+      const rawBody = await readRawBody(request);
+      const signature = new URL(url, "http://localhost").searchParams.get("signature") || "";
+      if (!verifyKiwifySignature(kiwifyWebhookToken, rawBody, signature)) {
+        jsonResponse(response, 401, { error: "Assinatura inválida." });
+        return true;
+      }
+      let body;
+      try { body = JSON.parse(rawBody.toString("utf8")); } catch {
+        jsonResponse(response, 400, { error: "O corpo da solicitação não contém JSON válido." });
+        return true;
+      }
+      const fingerprint = createHash("sha256").update(rawBody).digest("hex");
+      const inserted = database.prepare(
+        "INSERT INTO premium_webhook_events (fingerprint, event_type, order_id, received_at) VALUES (?, ?, ?, ?) ON CONFLICT(fingerprint) DO NOTHING"
+      ).run(fingerprint, String(body.webhook_event_type || ""), String(body.order_id || ""), Date.now());
+      if (inserted.changes === 0) {
+        jsonResponse(response, 200, { received: true, duplicate: true });
+        return true;
+      }
+      const eventType = String(body.webhook_event_type || "");
+      const orderStatus = String(body.order_status || "");
+      const orderId = String(body.order_id || "").slice(0, 128);
+      const subscriptionId = String(body.subscription_id || body.Subscription?.id || "").slice(0, 128);
+      const emailRaw = String(body.Customer?.email || "").trim().toLowerCase();
+      const email = validEmail(emailRaw) ? emailRaw : "";
+      const productName = String(body.Product?.product_name || "").slice(0, 200);
+      const amount = Number.isInteger(body.Commissions?.charge_amount) ? body.Commissions.charge_amount : null;
+      const paymentMethod = String(body.payment_method || "").slice(0, 40);
+      const approved = eventType === "order_approved" || (eventType === "subscription_renewed" && orderStatus === "paid");
+      if (!orderId && (approved || ["order_refunded", "chargeback", "order_rejected"].includes(eventType))) {
+        jsonResponse(response, 400, { error: "Evento sem order_id." });
+        return true;
+      }
+      if (approved) {
+        upsertPurchase({ orderId, subscriptionId, email, productName, status: "approved", amountCentavos: amount, paymentMethod });
+        const minted = mintLicenseForPurchase({ orderId, subscriptionId });
+        if (minted.created) {
+          console.log(`Licença Premium criada para o pedido ${orderId} (final ${minted.license.code_last4}).`);
+          await deliverLicense(email, minted.code, orderId);
+        }
+      } else if (eventType === "order_refunded" || eventType === "chargeback" || eventType === "subscription_canceled") {
+        const purchaseStatus = eventType === "order_refunded" ? "refunded" : eventType === "chargeback" ? "chargedback" : "canceled";
+        if (orderId) upsertPurchase({ orderId, subscriptionId, email, productName, status: purchaseStatus, amountCentavos: amount, paymentMethod });
+        revokeLicensesForOrder(orderId, subscriptionId);
+      } else if (eventType === "order_rejected") {
+        upsertPurchase({ orderId, subscriptionId, email, productName, status: "refused", amountCentavos: amount, paymentMethod });
+      } else if (eventType === "billet_created" || eventType === "pix_created") {
+        upsertPurchase({ orderId, subscriptionId, email, productName, status: "waiting_payment", amountCentavos: amount, paymentMethod });
+      } else if (eventType === "subscription_late" && orderId) {
+        upsertPurchase({ orderId, subscriptionId, email, productName, status: "late", amountCentavos: amount, paymentMethod });
+      }
+      jsonResponse(response, 200, { received: true });
+      return true;
+    }
+
+    if (method === "POST" && pathname === "/v1/admin/licenses") {
+      if (!premiumAdminToken) { jsonResponse(response, 503, { error: "Área administrativa não configurada no servidor." }); return true; }
+      const provided = String(request.headers["x-admin-token"] || "");
+      if (!timingSafeEqual(Buffer.from(hashToken(provided)), Buffer.from(hashToken(premiumAdminToken)))) {
+        jsonResponse(response, 401, { error: "Token administrativo inválido." });
+        return true;
+      }
+      const body = await readJson(request);
+      const emailRaw = String(body.email || "").trim().toLowerCase();
+      const email = validEmail(emailRaw) ? emailRaw : "";
+      const orderId = String(body.orderId || `manual-${randomUUID()}`).slice(0, 128);
+      upsertPurchase({ orderId, email, productName: "Prisma OS Premium", status: "approved" });
+      const minted = mintLicenseForPurchase({ orderId });
+      jsonResponse(response, 201, {
+        license: minted.created ? minted.code : null,
+        codeLast4: minted.license.code_last4,
+        existing: !minted.created
+      });
+      return true;
+    }
+
+    if (method === "POST" && pathname === "/v1/premium/validate") {
+      if (!allowPremiumAttempt(getClientKey(request))) { premiumJsonError(response, 429, "RATE_LIMITED", "Muitas tentativas. Aguarde e tente novamente."); return true; }
+      if (!String(request.headers["content-type"] || "").includes("application/json")) { jsonResponse(response, 415, { error: "Envie os dados como application/json." }); return true; }
+      const body = await readJson(request);
+      const evaluated = evaluateLicenseCode(body.license);
+      if (!evaluated.ok) { premiumJsonError(response, evaluated.status, evaluated.code, evaluated.message); return true; }
+      jsonResponse(response, 200, { valid: true, premium: true, codeLast4: evaluated.license.code_last4, maxActivations: evaluated.license.max_activations });
+      return true;
+    }
+
+    if (method === "POST" && pathname === "/v1/premium/activate") {
+      if (!allowPremiumAttempt(getClientKey(request))) { premiumJsonError(response, 429, "RATE_LIMITED", "Muitas tentativas. Aguarde e tente novamente."); return true; }
+      if (!String(request.headers["content-type"] || "").includes("application/json")) { jsonResponse(response, 415, { error: "Envie os dados como application/json." }); return true; }
+      const body = await readJson(request);
+      const evaluated = evaluateLicenseCode(body.license);
+      if (!evaluated.ok) { premiumJsonError(response, evaluated.status, evaluated.code, evaluated.message); return true; }
+      const license = evaluated.license;
+      const deviceLabel = String(body.deviceLabel || "PRISMA OS").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80);
+      const now = Date.now();
+      const activeCount = database.prepare(
+        "SELECT COUNT(*) AS total FROM premium_activations WHERE license_id = ? AND revoked_at IS NULL AND expires_at > ?"
+      ).get(license.id, now).total;
+      const alreadyOnDevice = database.prepare(
+        "SELECT id FROM premium_activations WHERE license_id = ? AND device_label = ? AND revoked_at IS NULL AND expires_at > ?"
+      ).get(license.id, deviceLabel, now);
+      if (!alreadyOnDevice && activeCount >= license.max_activations) {
+        premiumJsonError(response, 409, "LICENSE_USED", "Esta licença já está vinculada a uma ativação.");
+        return true;
+      }
+      const token = randomBytes(32).toString("base64url");
+      const expiresAt = now + PREMIUM_ACTIVATION_TTL_MS;
+      database.prepare(`
+        INSERT INTO premium_activations (id, license_id, token_hash, device_label, created_at, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(randomUUID(), license.id, hashToken(token), deviceLabel, now, expiresAt);
+      jsonResponse(response, 200, { premium: true, valid: true, token, expiresAt, codeLast4: license.code_last4, maxActivations: license.max_activations });
+      return true;
+    }
+
+    if (method === "GET" && pathname === "/v1/premium/status") {
+      const activation = readActivation(request);
+      if (!activation) { premiumJsonError(response, 401, "PREMIUM_REQUIRED", "Premium não ativado neste dispositivo."); return true; }
+      jsonResponse(response, 200, { premium: true, valid: true, codeLast4: activation.code_last4, expiresAt: activation.expires_at });
+      return true;
+    }
+
+    if (method === "POST" && pathname === "/v1/premium/deactivate") {
+      const authorization = request.headers.authorization;
+      if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) { premiumJsonError(response, 401, "PREMIUM_REQUIRED", "Premium não ativado neste dispositivo."); return true; }
+      const result = database.prepare("UPDATE premium_activations SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL")
+        .run(Date.now(), hashToken(authorization.slice(7)));
+      if (!result.changes) { premiumJsonError(response, 401, "PREMIUM_REQUIRED", "Premium não ativado neste dispositivo."); return true; }
+      jsonResponse(response, 200, { premium: false });
+      return true;
+    }
+
+    if ((method === "GET" || method === "HEAD") && pathname === "/v1/premium/download") {
+      const activation = readActivation(request);
+      if (!activation) { premiumJsonError(response, 401, "PREMIUM_REQUIRED", "Premium não ativado neste dispositivo."); return true; }
+      let stat = null;
+      try { stat = premiumDownloadPath ? fs.statSync(premiumDownloadPath) : null; } catch {}
+      if (!stat?.isFile()) {
+        premiumJsonError(response, 503, "PREMIUM_DOWNLOAD_NOT_CONFIGURED", "Download Premium não configurado no servidor.");
+        return true;
+      }
+      const fileName = path.basename(premiumDownloadPath).replace(/[^\w.\- ]/g, "_") || "PRISMA-Premium.exe";
+      response.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": stat.size,
+        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      });
+      if (method === "HEAD") { response.end(); return true; }
+      const stream = fs.createReadStream(premiumDownloadPath);
+      stream.on("error", (error) => {
+        console.error(`Erro ao servir download Premium: ${error.message}`);
+        if (!response.headersSent) premiumJsonError(response, 500, "DOWNLOAD_ERROR", "Não foi possível entregar o download Premium.");
+        else response.destroy(error);
+      });
+      stream.pipe(response);
+      return true;
+    }
+
+    return false;
   }
 
   async function handleAccountRequest(request, response) {
@@ -552,6 +948,13 @@ export function createAstraApi({
       return;
     }
     try {
+      if (await handlePremiumRequest(request, response)) return;
+    } catch (error) {
+      const status = Number.isInteger(error.statusCode) ? error.statusCode : 400;
+      jsonResponse(response, status, { error: error.message || "Não foi possível processar a solicitação." });
+      return;
+    }
+    try {
       if (serveStaticFile(request, response, resolvedSiteDirectory)) return;
     } catch (error) {
       console.error(`Não foi possível servir o site: ${error.message}`);
@@ -634,6 +1037,9 @@ export function createAstraApi({
   server.on("close", () => database.close());
   return server;
 }
+
+export const createPrismaApi = createAstraApi;
+export { generateLicenseCode, hashLicenseCode, normalizeLicenseCode, verifyKiwifySignature };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number.parseInt(process.env.PORT || "8080", 10);
