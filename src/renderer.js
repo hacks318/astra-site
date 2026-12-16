@@ -1042,6 +1042,7 @@ function renderSettings(root) {
   const premiumDeactivateButton = $("#premium-deactivate", root);
   function showPremiumState(state) {
     if (state.apiBase) premiumApiInput.value = state.apiBase;
+    else if (!premiumApiInput.value) premiumApiInput.value = "https://prisma-os-api.serveousercontent.com/v1";
     if (state.premium) {
       premiumStatus.textContent = `Premium ativado com sucesso${state.codeLast4 ? ` (licença final ${state.codeLast4})` : ""}.`;
       premiumDeactivateButton.hidden = false;

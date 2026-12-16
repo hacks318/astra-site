@@ -4,9 +4,13 @@
 (() => {
   const configuredApiBase = String(window.PRISMA_API_BASE_URL || window.ASTRA_API_BASE_URL || "").trim().replace(/\/+$/, "");
   const githubPages = location.hostname === "github.io" || location.hostname.endsWith(".github.io");
+  // Residência fixa da API Premium (subdomínio reservado no Serveo com a
+  // chave SSH do servidor local). Se a variável do GitHub for definida, ela
+  // tem prioridade sobre este fallback.
+  const FALLBACK_API_BASE = "https://prisma-os-api.serveousercontent.com/v1";
   const apiBase = configuredApiBase || (
     window.PRISMA_API_BASE_URL_REQUIRED || window.ASTRA_API_BASE_URL_REQUIRED || githubPages
-      ? ""
+      ? FALLBACK_API_BASE
       : `${location.origin}/v1`
   );
 

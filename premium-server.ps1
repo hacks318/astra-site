@@ -93,7 +93,7 @@ $env:ASTRA_SITE_DIR = Join-Path $PSScriptRoot "site"
 $env:ASTRA_DATABASE_PATH = $databaseFile
 $env:KIWIFY_WEBHOOK_TOKEN = (Get-Content $tokenFile -Raw).Trim()
 $env:PRISMA_ADMIN_TOKEN = (Get-Content $adminFile -Raw).Trim()
-$premiumFile = Join-Path $PSScriptRoot "release\PRISMA Setup 1.0.28.exe"
+$premiumFile = Join-Path $prismaData "premium\PRISMA-Premium-Setup.exe"
 if (-not (Test-Path $premiumFile)) {
     $premiumFile = (Get-ChildItem (Join-Path $PSScriptRoot "site\downloads") -Filter "PRISMA-Setup-*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 }
@@ -105,7 +105,15 @@ Start-Process -FilePath "node" -ArgumentList "api/server.mjs" -WindowStyle Hidde
 Start-Sleep -Seconds 3
 if (-not (Test-TcpPort 8080)) { throw "A API nao subiu na porta 8080. Veja %TEMP%\api-premium.err" }
 
-Start-Process -FilePath "ssh" -ArgumentList "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ExitOnForwardFailure=yes", "-R", "80:127.0.0.1:8080", "serveo.net" -RedirectStandardOutput (Join-Path $env:TEMP "serveo.log") -RedirectStandardError (Join-Path $env:TEMP "serveo.err") | Out-Null
+# Dominio fixo via chave SSH registrada no Serveo (subdominio reservado).
+$sshKeyDir = Join-Path $prismaData "ssh"
+$sshKey = Join-Path $sshKeyDir "id_ed25519"
+if (-not (Test-Path $sshKey)) {
+    New-Item -ItemType Directory -Force -Path $sshKeyDir | Out-Null
+    ssh-keygen -t ed25519 -N '""' -f $sshKey | Out-Null
+    Write-Host "Chave SSH gerada em $sshKey - registre em https://console.serveo.net/ssh/keys para o dominio fixo funcionar."
+}
+Start-Process -FilePath "ssh" -ArgumentList "-i", $sshKey, "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=NUL", "-o", "ExitOnForwardFailure=yes", "-R", "prisma-os-api:80:127.0.0.1:8080", "serveo.net" -RedirectStandardOutput (Join-Path $env:TEMP "serveo.log") -RedirectStandardError (Join-Path $env:TEMP "serveo.err") | Out-Null
 
 $domain = ""
 for ($attempt = 1; $attempt -le 20; $attempt++) {
