@@ -201,7 +201,7 @@ function createAccountStore(databasePath) {
     );
     CREATE TABLE IF NOT EXISTS premium_download_tickets (
       id TEXT PRIMARY KEY,
-      activation_id TEXT NOT NULL REFERENCES premium_activations(id) ON DELETE CASCADE,
+      activation_id TEXT NOT NULL DEFAULT '',
       token_hash TEXT NOT NULL UNIQUE,
       created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL,
@@ -1049,9 +1049,9 @@ export function createAstraApi({
             JOIN premium_activations a ON a.id = t.activation_id
             JOIN premium_licenses l ON l.id = a.license_id
             LEFT JOIN premium_purchases p ON p.order_id = l.purchase_order_id
-            WHERE t.token_hash = ? AND a.revoked_at IS NULL AND l.status = 'active'
+            WHERE t.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > ? AND l.status = 'active'
               AND (p.order_id IS NULL OR p.status IN ('approved', 'paid', 'active'))
-          `).get(hashToken(ticket))
+          `).get(hashToken(ticket), Date.now())
         : null;
       if (!ticketRow || ticketRow.used_at || ticketRow.expires_at <= Date.now()) {
         premiumJsonError(response, 401, "DOWNLOAD_TICKET_INVALID", "Link de download expirado ou já utilizado. Gere um novo na página Premium.");
