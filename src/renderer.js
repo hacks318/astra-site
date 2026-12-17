@@ -18,8 +18,635 @@ const appDefinitions = {
   gallery: { title: "Galeria", symbol: "◇" },
   downloads: { title: "Central de downloads", symbol: "↓" },
   tasks: { title: "Gerenciador de tarefas", symbol: "▥" },
-  settings: { title: "Configurações", symbol: "⚙" }
+  settings: { title: "Configurações", symbol: "⚙" },
+  "premium-center": { title: "Prisma Center", symbol: "◎", premiumFeature: "center" },
+  "premium-manager": { title: "Prisma Manager", symbol: "▤", premiumFeature: "manager" },
+  "premium-notifications": { title: "Prisma Notifications", symbol: "♢", premiumFeature: "notifications" },
+  "premium-explorer": { title: "Prisma Explorer", symbol: "▦", premiumFeature: "explorer" },
+  "premium-workspace": { title: "Prisma Workspace", symbol: "▩", premiumFeature: "workspace" },
+  "premium-capture": { title: "Prisma Capture", symbol: "◉", premiumFeature: "capture" },
+  "premium-clipboard": { title: "Prisma Clipboard", symbol: "⧉", premiumFeature: "clipboard" },
+  "premium-gamemode": { title: "Prisma Game Mode", symbol: "▶", premiumFeature: "gamemode" },
+  "premium-security": { title: "Prisma Security", symbol: "⛨", premiumFeature: "security" },
+  "premium-widgets": { title: "Prisma Widgets", symbol: "◐", premiumFeature: "widgets" }
 };
+
+const premiumState = { premium: false, checked: false, codeLast4: "" };
+const PREMIUM_API_DEFAULT = "https://prisma-os-api.serveousercontent.com/v1";
+
+function syncPremiumChrome() {
+  const badge = $("#premium-badge");
+  if (badge) badge.hidden = !premiumState.premium;
+  const widgets = $("#desktop-widgets");
+  if (widgets) widgets.hidden = !premiumState.premium;
+  document.body.classList.toggle("premium-active", premiumState.premium);
+}
+
+async function refreshPremiumState(force = false) {
+  try {
+    const state = await prisma.getPremiumStatus();
+    premiumState.premium = Boolean(state.premium);
+    premiumState.codeLast4 = state.codeLast4 || "";
+    premiumState.checked = true;
+    syncPremiumChrome();
+    return state;
+  } catch (error) {
+    premiumState.premium = false;
+    premiumState.checked = true;
+    syncPremiumChrome();
+    return { premium: false, error: error.message };
+  }
+}
+
+function premiumRequiredMessage(feature) {
+  const label = appDefinitions[feature]?.title || "Este recurso";
+  return `${label} é Premium. Ative uma licença válida em Configurações para usar.`;
+}
+
+async function ensurePremiumAccess(appId) {
+  const feature = appDefinitions[appId]?.premiumFeature;
+  if (!feature) return true;
+  if (!premiumState.premium) await refreshPremiumState(true);
+  return premiumState.premium;
+}
+
+function renderPremiumLocked(root, appId) {
+  const definition = appDefinitions[appId] || { title: "Recurso Premium" };
+  root.innerHTML = `
+    <div class="app-main premium-locked">
+      <p class="start-label">PRISMA OS PREMIUM</p>
+      <h2>${escapeHtml(definition.title)}</h2>
+      <p>Este recurso é exclusivo do Prisma OS Premium. Com uma licença ativa, ele é liberado no servidor e fica disponível neste computador.</p>
+      <div class="permission-actions">
+        <button class="primary-button" type="button" data-open-premium-settings>Ativar Premium</button>
+        <button class="secondary-button" type="button" data-open-kiwify>Abrir checkout da Kiwify</button>
+      </div>
+      <p class="premium-locked-note" role="status" aria-live="polite"></p>
+    </div>`;
+  $("[data-open-premium-settings]", root)?.addEventListener("click", () => openApp("settings"));
+  $("[data-open-kiwify]", root)?.addEventListener("click", () => {
+    window.open("https://pay.kiwify.com.br/4trbZsQ", "_blank", "noopener,noreferrer");
+  });
+  const info = windows.get(appId);
+  if (info) {
+    const previousCleanup = info.cleanup;
+    const unsubscribe = prisma.onPremiumChanged(async (payload) => {
+      if (!payload?.premium) return;
+      premiumState.premium = true;
+      premiumState.checked = true;
+      syncPremiumChrome();
+      const target = windows.get(appId)?.content;
+      if (target) await renderPremiumApp(appId, target);
+    });
+    info.cleanup = () => { previousCleanup?.(); unsubscribe(); };
+  }
+}
+
+async function renderPremiumApp(appId, root) {
+  if (appId === "premium-center") return renderPremiumCenter(root);
+  if (appId === "premium-manager") return renderPremiumManager(root);
+  if (appId === "premium-notifications") return renderPremiumNotifications(root);
+  if (appId === "premium-explorer") return renderPremiumExplorer(root);
+  if (appId === "premium-workspace") return renderPremiumWorkspace(root);
+  if (appId === "premium-capture") return renderPremiumCapture(root);
+  if (appId === "premium-clipboard") return renderPremiumClipboard(root);
+  if (appId === "premium-gamemode") return renderPremiumGameMode(root);
+  if (appId === "premium-security") return renderPremiumSecurity(root);
+  if (appId === "premium-widgets") return renderPremiumWidgets(root);
+}
+
+function renderPremiumCenter(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA CENTER</p><div id="premium-center-status" role="status">Carregando controles do sistema...</div><div class="premium-grid" id="premium-center-grid"></div></div>`;
+  const statusEl = $("#premium-center-status", root);
+  const grid = $("#premium-center-grid", root);
+  async function load() {
+    try {
+      const data = await prisma.getCenter();
+      grid.replaceChildren();
+      const makeCard = (title, body, controls) => {
+        const card = document.createElement("div");
+        card.className = "permission-card premium-module-card";
+        const heading = document.createElement("strong");
+        heading.textContent = title;
+        const text = document.createElement("small");
+        text.textContent = body;
+        card.append(heading, text);
+        if (controls?.length) {
+          const actions = document.createElement("div");
+          actions.className = "permission-actions";
+          for (const control of controls) actions.append(control);
+          card.append(actions);
+        }
+        return card;
+      };
+      const wifiBtn = document.createElement("button");
+      wifiBtn.type = "button";
+      wifiBtn.className = "secondary-button";
+      wifiBtn.textContent = data.wifi.connected ? "Desligar Wi-Fi" : "Ligar Wi-Fi";
+      wifiBtn.disabled = !data.wifi.available;
+      wifiBtn.addEventListener("click", async () => {
+        wifiBtn.disabled = true;
+        statusEl.textContent = data.wifi.connected ? "Desligando Wi-Fi..." : "Ligando Wi-Fi...";
+        try {
+          await prisma.centerAction({ action: "wifi-toggle", value: !data.wifi.connected, interfaceName: "Wi-Fi" });
+          statusEl.textContent = "Wi-Fi atualizado. Recarregando...";
+          await load();
+        } catch (error) { statusEl.textContent = error.message; wifiBtn.disabled = false; }
+      });
+      grid.append(makeCard("Wi-Fi", data.wifi.available ? `${data.wifi.ssid || "Sem SSID"} · ${data.wifi.state || "estado desconhecido"}${data.wifi.signalPercent !== null ? ` · sinal ${data.wifi.signalPercent}%` : ""}` : "Adaptador Wi-Fi não encontrado nesta leitura.", [wifiBtn]));
+
+      const btBtn = document.createElement("button");
+      btBtn.type = "button";
+      btBtn.className = "secondary-button";
+      btBtn.textContent = data.bluetooth.running ? "Desligar Bluetooth" : "Ligar Bluetooth";
+      btBtn.disabled = !data.bluetooth.available;
+      btBtn.addEventListener("click", async () => {
+        btBtn.disabled = true;
+        try {
+          await prisma.centerAction({ action: "bluetooth-toggle", value: !data.bluetooth.running });
+          await load();
+        } catch (error) { statusEl.textContent = error.message; btBtn.disabled = false; }
+      });
+      grid.append(makeCard("Bluetooth", data.bluetooth.available ? (data.bluetooth.running ? "Serviço em execução." : "Serviço parado (Bluetooth desligado).") : "Serviço de Bluetooth não encontrado.", [btBtn]));
+
+      const brightnessBtn = document.createElement("button");
+      brightnessBtn.type = "button";
+      brightnessBtn.className = "secondary-button";
+      brightnessBtn.textContent = "Brilho 50%";
+      brightnessBtn.addEventListener("click", async () => {
+        brightnessBtn.disabled = true;
+        try { await prisma.centerAction({ action: "brightness", value: 50 }); statusEl.textContent = "Brilho ajustado para 50% (se o monitor/driver suportar)."; }
+        catch (error) { statusEl.textContent = `Não foi possível ajustar o brilho: ${error.message}`; }
+        finally { brightnessBtn.disabled = false; }
+      });
+      grid.append(makeCard("Brilho", "Ajuste rápido via WMI. Monitores externos e alguns drivers ignoram este comando.", [brightnessBtn]));
+
+      const actions = [];
+      for (const [label, direction] of [["Volume -", "down"], ["Volume +", "up"]]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "secondary-button";
+        b.textContent = label;
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          try { await prisma.centerAction({ action: "volume", value: 8, direction }); statusEl.textContent = "Tecla de volume enviada ao Windows."; }
+          catch (error) { statusEl.textContent = error.message; }
+          finally { b.disabled = false; }
+        });
+        actions.push(b);
+      }
+      grid.append(makeCard("Volume", "Envia as teclas de mídia do Windows. O percentual exato depende do driver de áudio.", actions));
+      statusEl.textContent = "Controles carregados do sistema.";
+    } catch (error) {
+      statusEl.textContent = `Não foi possível carregar o Prisma Center: ${error.message}`;
+    }
+  }
+  load();
+}
+
+function renderPremiumManager(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA MANAGER</p><div id="premium-manager-status" role="status">Lendo desempenho...</div><div class="premium-grid" id="premium-manager-grid"></div><h3 class="store-section-title">Processos que mais usam CPU (tempo acumulado)</h3><div id="premium-manager-processes"></div></div>`;
+  const statusEl = $("#premium-manager-status", root);
+  const grid = $("#premium-manager-grid", root);
+  const list = $("#premium-manager-processes", root);
+  let timer = null;
+  async function load() {
+    try {
+      const data = await prisma.getManager();
+      grid.replaceChildren();
+      const card = (title, value) => {
+        const el = document.createElement("div");
+        el.className = "permission-card premium-module-card";
+        el.innerHTML = `<strong>${escapeHtml(title)}</strong><small>${escapeHtml(value)}</small>`;
+        return el;
+      };
+      grid.append(
+        card("CPU", `${data.cpuPercent}% agora`),
+        card("Memória RAM", `${data.memory.usedPercent}% em uso`),
+        card("GPU", `${data.gpu.name}${data.gpu.driverVersion ? ` · driver ${data.gpu.driverVersion}` : ""}`),
+        card("Tempo ligado", `${Math.round(data.uptimeSeconds / 60)} min`)
+      );
+      list.replaceChildren();
+      for (const process of data.processes) {
+        const row = document.createElement("div");
+        row.className = "permission-card";
+        row.innerHTML = `<strong>${escapeHtml(process.name)}${process.pid ? ` · PID ${process.pid}` : ""}</strong><small>CPU acumulada ${process.cpuSeconds.toFixed(1)}s · ${process.memoryMb} MB</small>`;
+        list.append(row);
+      }
+      statusEl.textContent = "Atualizando a cada 2 s. GPU mostra nome/driver; uso instantâneo da GPU depende do driver do Windows.";
+    } catch (error) {
+      statusEl.textContent = `Não foi possível carregar o Prisma Manager: ${error.message}`;
+    }
+  }
+  load();
+  timer = setInterval(load, 2000);
+  const info = windows.get("premium-manager");
+  if (info) {
+    const previousCleanup = info.cleanup;
+    info.cleanup = () => { previousCleanup?.(); if (timer) clearInterval(timer); };
+  }
+}
+
+function renderPremiumNotifications(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA NOTIFICATIONS</p><form id="premium-notif-form" class="permission-card"><strong>Nova notificação interna</strong><small>Centraliza avisos de apps do PRISMA neste painel.</small><input class="text-input premium-inline-input" id="premium-notif-source" placeholder="Origem (ex.: Loja PRISMA)" maxlength="80" /><input class="text-input premium-inline-input" id="premium-notif-title" placeholder="Título" maxlength="160" required /><textarea class="text-input premium-inline-input" id="premium-notif-body" placeholder="Texto da notificação" maxlength="600" rows="3"></textarea><div class="permission-actions"><button class="primary-button" type="submit">Adicionar</button><button class="secondary-button" type="button" id="premium-notif-clear-read">Limpar lidas</button></div><small id="premium-notif-status" role="status"></small></form><div id="premium-notif-list"></div></div>`;
+  const statusEl = $("#premium-notif-status", root);
+  const listRoot = $("#premium-notif-list", root);
+  async function load() {
+    try {
+      const items = await prisma.listNotifications();
+      listRoot.replaceChildren();
+      if (!items.length) { listRoot.textContent = "Nenhuma notificação no Prisma Notifications."; return; }
+      for (const item of [...items].reverse()) {
+        const card = document.createElement("div");
+        card.className = `permission-card${item.read ? "" : " premium-unread"}`;
+        card.innerHTML = `<strong>${escapeHtml(item.title || item.source || "Notificação")}</strong><small>${escapeHtml(item.source)} · ${new Date(item.createdAt).toLocaleString("pt-BR")}</small>`;
+        if (item.body) {
+          const body = document.createElement("p");
+          body.className = "premium-notif-body";
+          body.textContent = item.body;
+          card.append(body);
+        }
+        const actions = document.createElement("div");
+        actions.className = "permission-actions";
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "secondary-button";
+        toggle.textContent = item.read ? "Marcar não lida" : "Marcar como lida";
+        toggle.addEventListener("click", async () => { await prisma.updateNotification({ action: item.read ? "unread" : "read", id: item.id }); load(); });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "secondary-button";
+        remove.textContent = "Excluir";
+        remove.addEventListener("click", async () => { await prisma.updateNotification({ action: "delete", id: item.id }); load(); });
+        actions.append(toggle, remove);
+        card.append(actions);
+        listRoot.append(card);
+      }
+    } catch (error) { statusEl.textContent = error.message; }
+  }
+  $("#premium-notif-form", root).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await prisma.addNotification({ source: $("#premium-notif-source", root).value, title: $("#premium-notif-title", root).value, body: $("#premium-notif-body", root).value });
+      $("#premium-notif-source", root).value = "";
+      $("#premium-notif-title", root).value = "";
+      $("#premium-notif-body", root).value = "";
+      statusEl.textContent = "Notificação adicionada.";
+      load();
+    } catch (error) { statusEl.textContent = error.message; }
+  });
+  $("#premium-notif-clear-read", root).addEventListener("click", async () => { await prisma.updateNotification({ action: "clear-read" }); load(); });
+  load();
+  const info = windows.get("premium-notifications");
+  if (info) {
+    const previousCleanup = info.cleanup;
+    const unsubscribe = prisma.onNotificationChanged(() => load());
+    info.cleanup = () => { previousCleanup?.(); unsubscribe(); };
+  }
+}
+
+function renderPremiumExplorer(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA EXPLORER</p><div class="file-toolbar"><input class="text-input" id="premium-explorer-path" /><button class="secondary-button" type="button" id="premium-explorer-go">Ir</button></div><div class="file-grid" id="premium-explorer-grid"></div><p id="premium-explorer-status" role="status"></p></div>`;
+  const pathInput = $("#premium-explorer-path", root);
+  const grid = $("#premium-explorer-grid", root);
+  const statusEl = $("#premium-explorer-status", root);
+  let current = "";
+  async function load(directory) {
+    try {
+      if (!current) {
+        const home = await prisma.getExplorerHome();
+        current = home.documents;
+      }
+      const target = String(directory || current).trim() || current;
+      const entries = await prisma.listPremiumFiles(target);
+      current = target;
+      pathInput.value = current;
+      grid.replaceChildren();
+      for (const entry of entries) {
+        const item = document.createElement("button");
+        item.className = "file-item";
+        item.innerHTML = `<small>${entry.isDirectory ? "▣" : "·"}</small><strong>${escapeHtml(entry.name)}</strong>`;
+        item.addEventListener("dblclick", () => { if (entry.isDirectory) load(entry.path); });
+        grid.append(item);
+      }
+      statusEl.textContent = "";
+    } catch (error) {
+      statusEl.textContent = error.message;
+    }
+  }
+  $("#premium-explorer-go", root).addEventListener("click", () => load(pathInput.value));
+  pathInput.addEventListener("keydown", (event) => { if (event.key === "Enter") load(pathInput.value); });
+  load();
+}
+
+function renderPremiumWorkspace(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA WORKSPACE</p><div class="permission-card"><strong>Nova área de trabalho</strong><small>Crie ambientes com cor de destaque própria. A área ativa fica marcada.</small><div class="premium-workspace-form"><input class="text-input" id="premium-ws-name" placeholder="Nome da área (ex.: Jogos)" maxlength="60" /><input class="text-input" id="premium-ws-accent" type="color" value="#8d74ff" aria-label="Cor de destaque" /><button class="primary-button" type="button" id="premium-ws-create">Criar área</button></div><small id="premium-ws-status" role="status"></small></div><div id="premium-ws-list" class="premium-grid"></div></div>`;
+  const listRoot = $("#premium-ws-list", root);
+  const statusEl = $("#premium-ws-status", root);
+  async function load() {
+    try {
+      const data = await prisma.listWorkspaces();
+      listRoot.replaceChildren();
+      for (const workspace of data.items) {
+        const card = document.createElement("article");
+        card.className = `permission-card premium-module-card${workspace.id === data.activeId ? " premium-active-card" : ""}`;
+        card.innerHTML = `<strong>${escapeHtml(workspace.name)}${workspace.id === data.activeId ? " · ativa" : ""}</strong><small>Cor ${escapeHtml(workspace.accent)} · criada em ${new Date(workspace.createdAt).toLocaleString("pt-BR")}</small>`;
+        const actions = document.createElement("div");
+        actions.className = "permission-actions";
+        const select = document.createElement("button");
+        select.type = "button";
+        select.className = "secondary-button";
+        select.textContent = workspace.id === data.activeId ? "Ativa" : "Ativar";
+        select.disabled = workspace.id === data.activeId;
+        select.addEventListener("click", async () => { await prisma.selectWorkspace(workspace.id); load(); });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "secondary-button";
+        remove.textContent = "Excluir";
+        remove.disabled = data.items.length <= 1;
+        remove.addEventListener("click", async () => { await prisma.deleteWorkspace(workspace.id); load(); });
+        actions.append(select, remove);
+        card.append(actions);
+        listRoot.append(card);
+      }
+    } catch (error) { statusEl.textContent = error.message; }
+  }
+  $("#premium-ws-create", root).addEventListener("click", async () => {
+    try {
+      await prisma.createWorkspace({ name: $("#premium-ws-name", root).value, accent: $("#premium-ws-accent", root).value });
+      $("#premium-ws-name", root).value = "";
+      statusEl.textContent = "Área de trabalho criada e ativada.";
+      load();
+    } catch (error) { statusEl.textContent = error.message; }
+  });
+  load();
+  const info = windows.get("premium-workspace");
+  if (info) {
+    const previousCleanup = info.cleanup;
+    const unsubscribe = prisma.onWorkspaceChanged(() => {
+      applyActiveWorkspaceAccent();
+      load();
+    });
+    info.cleanup = () => { previousCleanup?.(); unsubscribe(); };
+  }
+}
+
+async function applyActiveWorkspaceAccent() {
+  try {
+    const data = await prisma.listWorkspaces();
+    const active = data.items.find((item) => item.id === data.activeId);
+    if (active?.accent) document.documentElement.style.setProperty("--accent", active.accent);
+  } catch {}
+}
+
+function renderPremiumCapture(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA CAPTURE</p><div class="permission-card"><strong>Captura de tela e gravação</strong><small>Prints e vídeos são salvos somente nos dados do PRISMA (Premium/Captures).</small><div class="permission-actions"><button class="primary-button" type="button" id="premium-capture-shot">Tirar captura</button><button class="secondary-button" type="button" id="premium-capture-start">Gravar tela</button><button class="secondary-button" type="button" id="premium-capture-stop" disabled>Parar gravação</button></div><small id="premium-capture-status" role="status" aria-live="polite"></small></div></div>`;
+  const statusEl = $("#premium-capture-status", root);
+  const startBtn = $("#premium-capture-start", root);
+  const stopBtn = $("#premium-capture-stop", root);
+  $("#premium-capture-shot", root).addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await prisma.captureScreenshot({});
+      statusEl.textContent = `Captura salva: ${result.fileName} (${result.sourceName})`;
+    } catch (error) { statusEl.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+  startBtn.addEventListener("click", async () => {
+    try {
+      await prisma.startScreenRecording();
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      statusEl.textContent = "Gravando a tela...";
+    } catch (error) { statusEl.textContent = error.message; }
+  });
+  stopBtn.addEventListener("click", async () => {
+    try { await prisma.stopScreenRecording(); statusEl.textContent = "Finalizando gravação..."; }
+    catch (error) { statusEl.textContent = error.message; }
+  });
+  const info = windows.get("premium-capture");
+  if (info) {
+    const previousCleanup = info.cleanup;
+    const unsubscribe = prisma.onCaptureState((state) => {
+      if (state.recording) { startBtn.disabled = true; stopBtn.disabled = false; statusEl.textContent = "Gravando a tela..."; }
+      else {
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+        statusEl.textContent = state.filePath ? `Gravação salva: ${state.filePath}` : state.error || "Gravação encerrada.";
+      }
+    });
+    info.cleanup = () => { previousCleanup?.(); unsubscribe(); };
+  }
+}
+
+function renderPremiumClipboard(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA CLIPBOARD</p><div class="permission-card"><strong>Histórico copiado</strong><small>Textos ficam criptografados no PRISMA. Imagens são salvas como miniaturas internas.</small><div class="permission-actions"><button class="secondary-button" type="button" id="premium-clip-refresh">Atualizar</button><button class="secondary-button" type="button" id="premium-clip-clear">Limpar histórico</button></div><small id="premium-clip-status" role="status"></small></div><div id="premium-clip-list"></div></div>`;
+  const statusEl = $("#premium-clip-status", root);
+  const listRoot = $("#premium-clip-list", root);
+  async function load() {
+    try {
+      const items = await prisma.listClipboard();
+      listRoot.replaceChildren();
+      if (!items.length) { listRoot.textContent = "Nada copiado ainda. Copie um texto ou imagem no Windows e volte aqui."; return; }
+      for (const item of items) {
+        const card = document.createElement("div");
+        card.className = "permission-card";
+        const heading = document.createElement("strong");
+        heading.textContent = item.kind === "image" ? "Imagem copiada" : "Texto copiado";
+        const meta = document.createElement("small");
+        meta.textContent = `${item.kind} · ${new Date(item.capturedAt).toLocaleString("pt-BR")}`;
+        card.append(heading, meta);
+        if (item.kind === "image" && item.imageDataUrl) {
+          const img = document.createElement("img");
+          img.className = "premium-clip-image";
+          img.alt = "Imagem copiada";
+          img.src = item.imageDataUrl;
+          card.append(img);
+        } else if (item.text) {
+          const pre = document.createElement("p");
+          pre.className = "premium-notif-body";
+          pre.textContent = item.text.slice(0, 800);
+          card.append(pre);
+        }
+        const actions = document.createElement("div");
+        actions.className = "permission-actions";
+        const restore = document.createElement("button");
+        restore.type = "button";
+        restore.className = "secondary-button";
+        restore.textContent = "Copiar novamente";
+        restore.addEventListener("click", async () => {
+          try { await prisma.restoreClipboard(item.id); statusEl.textContent = "Item restaurado para a área de transferência."; }
+          catch (error) { statusEl.textContent = error.message; }
+        });
+        actions.append(restore);
+        card.append(actions);
+        listRoot.append(card);
+      }
+    } catch (error) { statusEl.textContent = error.message; }
+  }
+  $("#premium-clip-refresh", root).addEventListener("click", load);
+  $("#premium-clip-clear", root).addEventListener("click", async () => { await prisma.clearClipboard(); load(); });
+  load();
+  const info = windows.get("premium-clipboard");
+  if (info) {
+    const previousCleanup = info.cleanup;
+    const unsubscribe = prisma.onClipboardChanged(() => load());
+    info.cleanup = () => { previousCleanup?.(); unsubscribe(); };
+  }
+}
+
+function renderPremiumGameMode(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA GAME MODE</p><div class="permission-card"><strong>Modo de jogo</strong><small>Prioridade de desempenho do Windows e monitoramento ao vivo. Não altera jogos instalados.</small><div class="setting-row"><label>Game Mode<small>Plano de energia de desempenho e processos de segundo plano em prioridade baixa.</small></label><input id="premium-game-toggle" type="checkbox" /></div><small id="premium-game-status" role="status"></small></div><div class="premium-grid" id="premium-game-grid"></div></div>`;
+  const toggle = $("#premium-game-toggle", root);
+  const statusEl = $("#premium-game-status", root);
+  const grid = $("#premium-game-grid", root);
+  let timer = null;
+  async function load() {
+    try {
+      const data = await prisma.getGameMode();
+      toggle.checked = Boolean(data.enabled);
+      grid.replaceChildren();
+      for (const [title, value] of [["CPU agora", `${data.cpuPercent}%`], ["Memória em uso", `${data.memoryUsedPercent}%`], ["Estado", data.enabled ? "Game Mode ativo" : "Game Mode desligado"]]) {
+        const card = document.createElement("div");
+        card.className = "permission-card premium-module-card";
+        card.innerHTML = `<strong>${escapeHtml(title)}</strong><small>${escapeHtml(value)}</small>`;
+        grid.append(card);
+      }
+    } catch (error) { statusEl.textContent = error.message; }
+  }
+  toggle.addEventListener("change", async () => {
+    toggle.disabled = true;
+    try {
+      const data = await prisma.toggleGameMode(toggle.checked);
+      statusEl.textContent = data.enabled ? "Game Mode ativado." : "Game Mode desativado.";
+      load();
+    } catch (error) { statusEl.textContent = error.message; toggle.checked = !toggle.checked; }
+    finally { toggle.disabled = false; }
+  });
+  load();
+  timer = setInterval(load, 2500);
+  const info = windows.get("premium-gamemode");
+  if (info) {
+    const previousCleanup = info.cleanup;
+    info.cleanup = () => { previousCleanup?.(); if (timer) clearInterval(timer); };
+  }
+}
+
+function renderPremiumSecurity(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA SECURITY</p><div class="permission-card"><strong>Verificação local de arquivos</strong><small>Procura padrões de risco (extensões executáveis e nomes suspeitos) sem executar nada. Não substitui antivírus.</small><div class="premium-workspace-form"><input class="text-input" id="premium-sec-path" placeholder="Pasta autorizada (Documentos, Imagens, Downloads ou dados do PRISMA)" /><button class="primary-button" type="button" id="premium-sec-scan">Verificar</button></div><small id="premium-sec-status" role="status"></small></div><div id="premium-sec-result"></div></div>`;
+  const pathInput = $("#premium-sec-path", root);
+  const statusEl = $("#premium-sec-status", root);
+  const resultRoot = $("#premium-sec-result", root);
+  prisma.getExplorerHome().then((home) => { pathInput.value = home.documents; }).catch(() => {});
+  $("#premium-sec-scan", root).addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    statusEl.textContent = "Verificando arquivos (sem executar nada)...";
+    resultRoot.replaceChildren();
+    try {
+      const result = await prisma.scanSecurity(pathInput.value.trim());
+      const summary = document.createElement("div");
+      summary.className = "permission-card premium-module-card";
+      summary.innerHTML = `<strong>Pontuação ${result.score} · ${result.level === "ok" ? "sem alertas críticos na verificação" : "revisar itens encontrados"}</strong><small>${result.filesScanned} arquivo(s) verificado(s) · ${new Date(result.scannedAt).toLocaleString("pt-BR")}</small>`;
+      resultRoot.append(summary);
+      const disclaimer = document.createElement("small");
+      disclaimer.textContent = result.disclaimer;
+      resultRoot.append(disclaimer);
+      for (const finding of result.findings) {
+        const item = document.createElement("div");
+        item.className = "permission-card";
+        item.innerHTML = `<strong>${escapeHtml(finding.level)}</strong><small>${escapeHtml(finding.path)}</small><p class="premium-notif-body">${escapeHtml(finding.message)}</p>`;
+        resultRoot.append(item);
+      }
+      if (!result.findings.length) {
+        const empty = document.createElement("div");
+        empty.className = "permission-card";
+        empty.textContent = "Nenhum padrão de risco encontrado nesta verificação local.";
+        resultRoot.append(empty);
+      }
+      statusEl.textContent = "Verificação concluída.";
+    } catch (error) { statusEl.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+}
+
+function weatherLabel(code) {
+  if (code === null || code === undefined) return "sem dados";
+  if (code === 0) return "céu limpo";
+  if ([1, 2].includes(code)) return "parcialmente nublado";
+  if (code === 3) return "nublado";
+  if ([45, 48].includes(code)) return "nevoeiro";
+  if ([51, 53, 55, 56, 57].includes(code)) return "garoa";
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "chuva";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "neve";
+  if ([95, 96, 99].includes(code)) return "tempestade";
+  return "clima instável";
+}
+
+function renderPremiumWidgets(root) {
+  root.innerHTML = `<div class="app-main"><p class="start-label">PRISMA WIDGETS</p><div class="premium-widgets-grid" id="premium-widgets-grid"></div><p id="premium-widgets-status" role="status"></p></div>`;
+  const grid = $("#premium-widgets-grid", root);
+  const statusEl = $("#premium-widgets-status", root);
+  let timer = null;
+  async function load() {
+    try {
+      const data = await prisma.getWidgets();
+      const date = new Date(data.now);
+      grid.replaceChildren();
+      const cards = [
+        ["Relógio", data.clock],
+        ["Calendário", data.date],
+        ["Clima agora", data.weather && typeof data.weather.temperature === "number" ? `${Math.round(data.weather.temperature)}° · ${weatherLabel(data.weather.code)}` : "Clima indisponível no momento"]
+      ];
+      for (const [title, value] of cards) {
+        const card = document.createElement("div");
+        card.className = "permission-card premium-module-card";
+        card.innerHTML = `<strong>${escapeHtml(title)}</strong><small>${escapeHtml(value)}</small>`;
+        grid.append(card);
+      }
+      syncDesktopWidgets(data);
+      statusEl.textContent = "Widgets atualizados. Na área de trabalho eles aparecem no canto superior direito.";
+    } catch (error) { statusEl.textContent = error.message; }
+  }
+  load();
+  timer = setInterval(load, 30_000);
+  const info = windows.get("premium-widgets");
+  if (info) {
+    const previousCleanup = info.cleanup;
+    info.cleanup = () => { previousCleanup?.(); if (timer) clearInterval(timer); };
+  }
+}
+
+function syncDesktopWidgets(data) {
+  const clockEl = $("#widget-clock");
+  const dateEl = $("#widget-date");
+  const calendarDayEl = $("#widget-calendar-day");
+  const calendarTextEl = $("#widget-calendar-text");
+  const weatherEl = $("#widget-weather");
+  const weatherTextEl = $("#widget-weather-text");
+  if (!clockEl || !data) return;
+  const date = new Date(data.now);
+  clockEl.textContent = data.clock;
+  dateEl.textContent = date.toLocaleDateString("pt-BR", { weekday: "long" });
+  calendarDayEl.textContent = String(date.getDate()).padStart(2, "0");
+  calendarTextEl.textContent = date.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  if (data.weather && typeof data.weather.temperature === "number") {
+    weatherEl.textContent = `${Math.round(data.weather.temperature)}°`;
+    weatherTextEl.textContent = weatherLabel(data.weather.code);
+  } else {
+    weatherEl.textContent = "--°";
+    weatherTextEl.textContent = "Clima indisponível";
+  }
+}
+
+async function refreshDesktopWidgets() {
+  if (!premiumState.premium) return;
+  try {
+    const data = await prisma.getWidgets();
+    syncDesktopWidgets(data);
+  } catch {}
+}
 
 function taskbarButton(appId) {
   let button = $(`[data-task-app="${appId}"]`, taskbarApps);
@@ -253,10 +880,19 @@ function setupResize(windowElement) {
   window.addEventListener("mouseup", () => { dragging = false; });
 }
 
-function openApp(appId) {
+async function openApp(appId) {
   if (windows.has(appId)) return focusWindow(appId);
   closeStart();
   const content = makeWindow(appId);
+  if (appDefinitions[appId]?.premiumFeature) {
+    const allowed = await ensurePremiumAccess(appId);
+    if (!allowed) {
+      renderPremiumLocked(content, appId);
+      return;
+    }
+    await renderPremiumApp(appId, content);
+    return;
+  }
   if (appId === "ai") renderAI(content);
   if (appId === "files") renderFiles(content);
   if (appId === "studio") renderStudio(content);
@@ -1041,8 +1677,13 @@ function renderSettings(root) {
   const premiumActivateButton = $("#premium-activate", root);
   const premiumDeactivateButton = $("#premium-deactivate", root);
   function showPremiumState(state) {
+    premiumState.premium = Boolean(state.premium);
+    premiumState.codeLast4 = state.codeLast4 || "";
+    premiumState.checked = true;
+    syncPremiumChrome();
+    if (state.premium) refreshDesktopWidgets();
     if (state.apiBase) premiumApiInput.value = state.apiBase;
-    else if (!premiumApiInput.value) premiumApiInput.value = "https://prisma-os-api.serveousercontent.com/v1";
+    else if (!premiumApiInput.value) premiumApiInput.value = PREMIUM_API_DEFAULT;
     if (state.premium) {
       premiumStatus.textContent = `Premium ativado com sucesso${state.codeLast4 ? ` (licença final ${state.codeLast4})` : ""}.`;
       premiumDeactivateButton.hidden = false;
@@ -1060,7 +1701,7 @@ function renderSettings(root) {
     premiumActivateButton.disabled = true;
     premiumStatus.textContent = "Verificando sua licença no servidor...";
     try {
-      const state = await prisma.activatePremium({ apiBase: premiumApiInput.value.trim(), license: premiumLicenseInput.value.trim() });
+      const state = await prisma.activatePremium({ apiBase: premiumApiInput.value.trim() || PREMIUM_API_DEFAULT, license: premiumLicenseInput.value.trim() });
       premiumLicenseInput.value = "";
       showPremiumState(state);
       // showPremiumState usa o texto de sucesso quando premium=true; garante a mensagem exata:
@@ -1260,8 +1901,35 @@ function updateClock() {
 setInterval(updateClock, 1000);
 updateClock();
 
-$("#notifications-button").addEventListener("click", () => openSidePanel("Central de notificações", `<div class="permission-card"><strong>PRISMA OS iniciado</strong><small>Todos os módulos locais estão prontos.</small></div>`));
+$("#notifications-button").addEventListener("click", async () => {
+  if (premiumState.premium) {
+    openApp("premium-notifications");
+    return;
+  }
+  const allowed = await ensurePremiumAccess("premium-notifications");
+  if (allowed) openApp("premium-notifications");
+  else openSidePanel("Central de notificações", `<div class="permission-card"><strong>Módulos locais prontos</strong><small>Ative o Prisma OS Premium para abrir o Prisma Notifications e centralizar os avisos dos apps.</small></div>`);
+});
 $("#clock-button").addEventListener("click", () => openSidePanel("Calendário", `<div class="permission-card"><strong>${new Date().toLocaleDateString("pt-BR", { weekday:"long", day:"numeric", month:"long", year:"numeric" })}</strong><small>Sem compromissos registrados.</small></div>`));
-$("#taskbar-tray").addEventListener("click", () => openSidePanel("Status do PRISMA", `<div class="permission-card"><strong>PRISMA OS</strong><small>Desktop ativo · aplicativos internos prontos · conexões locais protegidas.</small></div>`));
+$("#taskbar-tray").addEventListener("click", () => openSidePanel("Status do PRISMA", `<div class="permission-card"><strong>PRISMA OS</strong><small>Desktop ativo · aplicativos internos prontos · conexões locais protegidas.${premiumState.premium ? " Premium ativo neste computador." : ""}</small></div>`));
+$("#premium-badge")?.addEventListener("click", () => openApp("premium-widgets"));
+
+prisma.onPremiumChanged((payload) => {
+  premiumState.premium = Boolean(payload?.premium);
+  premiumState.checked = true;
+  syncPremiumChrome();
+  if (premiumState.premium) {
+    refreshDesktopWidgets();
+    applyActiveWorkspaceAccent();
+  }
+});
+
+refreshPremiumState(true).then((state) => {
+  if (state.premium) {
+    refreshDesktopWidgets();
+    applyActiveWorkspaceAccent();
+  }
+});
+setInterval(() => { if (premiumState.premium) refreshDesktopWidgets(); }, 60_000);
 
 loadExternalApps();

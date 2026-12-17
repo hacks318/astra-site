@@ -15,6 +15,10 @@
   );
 
   const form = document.getElementById("premium-form");
+  const checkForm = document.getElementById("premium-check-form");
+  const emailInput = document.getElementById("email-input");
+  const checkButton = document.getElementById("premium-check-button");
+  const checkStatus = document.getElementById("premium-check-status");
   const licenseInput = document.getElementById("license-input");
   const activateButton = document.getElementById("premium-activate");
   const statusEl = document.getElementById("premium-status");
@@ -65,6 +69,53 @@
     serverNote.hidden = false;
     activateButton.disabled = true;
     licenseInput.disabled = true;
+    if (checkButton) checkButton.disabled = true;
+  }
+
+  const CHECKOUT_URL = "https://pay.kiwify.com.br/4trbZsQ";
+  if (checkForm && emailInput) {
+    checkForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!apiBase) return;
+      const email = emailInput.value.trim();
+      if (!email) { checkStatus.textContent = "Informe o e-mail usado na compra."; checkStatus.className = "premium-status error"; emailInput.focus(); return; }
+      checkButton.disabled = true;
+      checkStatus.textContent = "O robô está conferindo seu e-mail no cadastro de compras...";
+      checkStatus.className = "premium-status";
+      try {
+        const { ok, payload } = await request("/premium/check-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email })
+        });
+        if (!ok) {
+          checkStatus.textContent = payload.error || "Não foi possível verificar agora. Tente novamente.";
+          checkStatus.className = "premium-status error";
+          return;
+        }
+        if (payload.action === "activate" && payload.hasActiveLicense) {
+          checkStatus.textContent = `Compra encontrada (licença final ${payload.codeLast4 || "****"}). Cole a licença que enviamos no seu e-mail e ative abaixo.`;
+          checkStatus.className = "premium-status success";
+          licenseInput.focus();
+          return;
+        }
+        if (payload.action === "wait_payment") {
+          checkStatus.textContent = "Compra localizada, mas o pagamento ainda não foi confirmado. Aguarde a confirmação da Kiwify e tente novamente em poucos minutos.";
+          checkStatus.className = "premium-status error";
+          return;
+        }
+        checkStatus.textContent = payload.status === "revoked"
+          ? "Esta compra foi reembolsada/cancelada e a licença foi revogada. Para voltar ao Premium, compre novamente."
+          : "Nenhuma compra aprovada para este e-mail. Enviando você ao checkout oficial...";
+        checkStatus.className = "premium-status error";
+        setTimeout(() => { window.location.href = CHECKOUT_URL; }, 1200);
+      } catch (error) {
+        checkStatus.textContent = `Não foi possível conectar ao servidor: ${error.message}`;
+        checkStatus.className = "premium-status error";
+      } finally {
+        checkButton.disabled = false;
+      }
+    });
   }
 
   form.addEventListener("submit", async (event) => {

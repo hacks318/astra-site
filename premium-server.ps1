@@ -2,6 +2,7 @@
 # Uso: powershell -ExecutionPolicy Bypass -File .\premium-server.ps1
 # So leitura/status:  powershell -ExecutionPolicy Bypass -File .\premium-server.ps1 -CheckOnly
 # Tokens e dominio ficam em %LOCALAPPDATA%\PRISMA\ (nunca no repositorio).
+# Receptor de entrega usa a porta 8091 (a 8090 costuma ser ocupada por outros apps).
 
 param([switch]$CheckOnly)
 
@@ -18,7 +19,7 @@ function Test-TcpPort($port) {
 
 if ($CheckOnly) {
     Write-Host "API 8080 ouvindo: $(Test-TcpPort 8080)"
-    Write-Host "Receptor 8090 ouvindo: $(Test-TcpPort 8090)"
+    Write-Host "Receptor 8091 ouvindo: $(Test-TcpPort 8091)"
     if (Test-Path $domainFile) {
         $domain = (Get-Content $domainFile -Raw).Trim()
         Write-Host "Dominio salvo: $domain"
@@ -50,7 +51,7 @@ if (-not (Test-Path $adminFile) -or (Get-Content $adminFile -Raw).Trim().Length 
     Write-Host "Token admin gerado em $adminFile."
 }
 
-foreach ($port in @(8080, 8090)) {
+foreach ($port in @(8080, 8091)) {
     $owner = (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess
     if ($owner) { Stop-Process -Id $owner -Force -ErrorAction SilentlyContinue; Write-Host "Porta $port liberada (processo $owner encerrado)." }
 }
@@ -83,7 +84,7 @@ http.createServer((req, res) => {
     return;
   }
   res.writeHead(404); res.end();
-}).listen(8090, "127.0.0.1");
+}).listen(8091, "127.0.0.1");
 '@
 }
 
@@ -98,7 +99,8 @@ if (-not (Test-Path $premiumFile)) {
     $premiumFile = (Get-ChildItem (Join-Path $PSScriptRoot "site\downloads") -Filter "PRISMA-Setup-*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
 }
 $env:PRISMA_PREMIUM_DOWNLOAD_PATH = $premiumFile
-$env:PRISMA_PREMIUM_DELIVERY_URL = "http://127.0.0.1:8090/license"
+$env:PRISMA_PREMIUM_DELIVERY_URL = "http://127.0.0.1:8091/license"
+$env:PRISMA_PUBLIC_BASE_URL = "https://prisma-os-api.serveousercontent.com"
 
 Start-Process -FilePath "node" -ArgumentList $receiver -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP "receiver.log") -RedirectStandardError (Join-Path $env:TEMP "receiver.err") | Out-Null
 Start-Process -FilePath "node" -ArgumentList "api/server.mjs" -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP "api-premium.log") -RedirectStandardError (Join-Path $env:TEMP "api-premium.err") | Out-Null

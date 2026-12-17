@@ -12,6 +12,7 @@
       <header class="desktop-bar">
         <button class="prisma-mark" id="start-button" type="button" aria-label="Abrir Menu PRISMA">P</button>
         <span class="desktop-name">PRISMA OS</span>
+      <button class="premium-badge" id="premium-badge" type="button" hidden>PREMIUM</button>
         <div class="desktop-status">
           <button class="status-icon" id="voice-button" type="button" aria-label="Ativar PRISMA VOICE">◉</button>
           <button class="status-icon" id="notifications-button" type="button" aria-label="Central de notificações">♢</button>
@@ -28,6 +29,12 @@
         <button class="desktop-app" data-app="settings"><span class="app-icon settings-icon">⚙</span><span>Configurações</span></button>
       </main>
 
+      <section class="desktop-widgets" id="desktop-widgets" aria-label="Widgets do Prisma" hidden>
+        <div class="desktop-widget"><small>PRISMA WIDGETS</small><strong id="widget-clock">--:--</strong><span id="widget-date">Carregando...</span></div>
+        <div class="desktop-widget"><small>CALENDÁRIO</small><strong id="widget-calendar-day">--</strong><span id="widget-calendar-text">Carregando...</span></div>
+        <div class="desktop-widget"><small>CLIMA</small><strong id="widget-weather">--°</strong><span id="widget-weather-text">Atualizando...</span></div>
+      </section>
+
       <aside class="start-menu" id="start-menu" aria-label="Menu iniciar">
         <div class="start-search"><span>⌕</span><input id="app-search" type="search" placeholder="Pesquisar aplicativos" /></div>
         <p class="start-label">APLICATIVOS</p>
@@ -42,6 +49,19 @@
           <button data-app="downloads"><span class="mini-icon downloads-icon">↓</span><span>Downloads</span></button>
           <button data-app="tasks"><span class="mini-icon tasks-icon">▥</span><span>Tarefas</span></button>
           <button data-app="settings"><span class="mini-icon settings-icon">⚙</span><span>Configurações</span></button>
+        </div>
+        <p class="start-label" data-premium-section>PRISMA PREMIUM</p>
+        <div class="start-grid" data-premium-section>
+          <button data-app="premium-center"><span class="mini-icon center-icon">◎</span><span>Prisma Center</span></button>
+          <button data-app="premium-manager"><span class="mini-icon manager-icon">▤</span><span>Prisma Manager</span></button>
+          <button data-app="premium-notifications"><span class="mini-icon notifications-icon">♢</span><span>Prisma Notifications</span></button>
+          <button data-app="premium-explorer"><span class="mini-icon explorer-icon">▦</span><span>Prisma Explorer</span></button>
+          <button data-app="premium-workspace"><span class="mini-icon workspace-icon">▩</span><span>Prisma Workspace</span></button>
+          <button data-app="premium-capture"><span class="mini-icon capture-icon">◉</span><span>Prisma Capture</span></button>
+          <button data-app="premium-clipboard"><span class="mini-icon clipboard-icon">⧉</span><span>Prisma Clipboard</span></button>
+          <button data-app="premium-gamemode"><span class="mini-icon gamemode-icon">▶</span><span>Prisma Game Mode</span></button>
+          <button data-app="premium-security"><span class="mini-icon security-icon">⛨</span><span>Prisma Security</span></button>
+          <button data-app="premium-widgets"><span class="mini-icon widgets-icon">◐</span><span>Prisma Widgets</span></button>
         </div>
         <p class="start-label" id="installed-web-apps-label" hidden>ATALHOS WEB</p>
         <div class="start-grid" id="installed-web-apps"></div>

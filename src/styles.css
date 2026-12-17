@@ -9,7 +9,30 @@
   --accent: #8d74ff;
   --cyan: #58d6ff;
   --danger: #ff7b92;
+  --panel: rgba(13,17,32,.96);
+  --card: rgba(255,255,255,.025);
+  --input-bg: rgba(6,9,18,.6);
 }
+body[data-theme="light"] {
+  color-scheme: light;
+  --wall: #dfe7f5;
+  --glass: rgba(255,255,255,.88);
+  --glass-strong: rgba(255,255,255,.96);
+  --line: rgba(30,45,90,.16);
+  --text: #17233c;
+  --muted: #5b6b8c;
+  --cyan: #087ea4;
+  --danger: #c2274b;
+  --panel: rgba(255,255,255,.96);
+  --card: rgba(23,35,60,.05);
+  --input-bg: rgba(255,255,255,.85);
+}
+body[data-theme="light"] .desktop { background: radial-gradient(circle at 78% 18%, rgba(141,116,255,.28), transparent 24%), radial-gradient(circle at 22% 72%, rgba(88,214,255,.20), transparent 26%), linear-gradient(145deg,#eef3ff,#dbe6f8 58%,#e8eefc); }
+body[data-theme="light"] .desktop-bar, body[data-theme="light"] .side-panel, body[data-theme="light"] .start-menu, body[data-theme="light"] .taskbar { background: rgba(255,255,255,.82); }
+body[data-theme="light"] .window-titlebar { background: rgba(238,242,252,.8); }
+body[data-theme="light"] .text-input, body[data-theme="light"] textarea, body[data-theme="light"] select { color: var(--text); }
+body[data-theme="light"] .desktop-widget { background: rgba(255,255,255,.72); border-color: rgba(30,45,90,.14); }
+body[data-motion="off"] *, body[data-motion="off"] *::before, body[data-motion="off"] *::after { animation: none !important; transition: none !important; }
 
 * { box-sizing: border-box; }
 html, body { width: 100%; height: 100%; overflow: hidden; }
@@ -96,3 +119,25 @@ button { color: inherit; }
 .premium-settings-card { margin-top:14px; }
 .premium-field { display:block; margin:8px 0; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
 .premium-field input { display:block; width:100%; margin-top:4px; text-transform:uppercase; }
+.premium-badge { margin-left:10px; padding:4px 10px; border:1px solid #ead27a; border-radius:999px; background:linear-gradient(135deg,#ffe9a3,#f5c542); color:#3a2b00; font-size:9px; font-weight:900; letter-spacing:.14em; cursor:pointer; box-shadow:0 4px 18px rgba(245,197,66,.35); }
+.desktop-widgets { position:absolute; z-index:3; top:66px; right:16px; display:grid; gap:10px; width:210px; pointer-events:none; }
+.desktop-widgets[hidden] { display:none; }
+.desktop-widget { padding:12px 14px; border:1px solid rgba(255,255,255,.12); border-radius:16px; background:rgba(10,14,28,.55); backdrop-filter:blur(18px); box-shadow:0 14px 36px rgba(0,0,0,.28); }
+.desktop-widget small { display:block; color:#aeb9d4; font-size:9px; font-weight:800; letter-spacing:.14em; }
+.desktop-widget strong { display:block; margin:4px 0 2px; font-size:22px; line-height:1.1; }
+.desktop-widget span { display:block; color:#c8d0e6; font-size:11px; text-transform:capitalize; }
+.center-icon { background:#2b6cb0; }.manager-icon { background:#276749; }.notifications-icon { background:#b7791f; }.explorer-icon { background:#2c5282; }.workspace-icon { background:#6b46c1; }.capture-icon { background:#c53030; }.clipboard-icon { background:#2d3748; }.gamemode-icon { background:#805ad5; }.security-icon { background:#237a57; }.widgets-icon { background:#975a16; }
+.premium-grid, .premium-widgets-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin-top:12px; }
+.premium-module-card { margin:0; }
+.premium-locked { max-width:560px; }
+.premium-locked h2 { margin:6px 0 10px; }
+.premium-locked-note { min-height:18px; color:var(--muted); font-size:11px; }
+.premium-inline-input { width:100%; margin-top:8px; }
+.premium-notif-body { margin:6px 0 0; color:#dbe4ff; font-size:11px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+.premium-unread { border-color:rgba(245,197,66,.45); }
+.premium-workspace-form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
+.premium-workspace-form .text-input { flex:1; min-width:180px; }
+.premium-workspace-form input[type=color] { width:52px; padding:2px; }
+.premium-active-card { border-color:rgba(245,197,66,.55); }
+.premium-clip-image { display:block; max-width:100%; max-height:220px; margin-top:8px; border:1px solid rgba(255,255,255,.12); border-radius:10px; object-fit:contain; }
+@media (max-width:900px) { .desktop-widgets { width:170px; top:60px; right:10px; } .desktop-widget strong { font-size:18px; } }

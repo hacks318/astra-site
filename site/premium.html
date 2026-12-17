@@ -30,8 +30,33 @@
       <h1>Ative sua versão Premium.</h1>
       <p class="premium-description">Insira sua licença individual para verificar sua compra e liberar o acesso às funcionalidades Premium.</p>
 
+      <section class="premium-card premium-features">
+        <h2>O que o Premium libera</h2>
+        <div class="premium-feature-grid">
+          <article><strong>Prisma Center</strong><span>Wi-Fi, Bluetooth, brilho, volume e controles rápidos</span></article>
+          <article><strong>Prisma Manager</strong><span>CPU, memória, GPU e processos em tempo real</span></article>
+          <article><strong>Prisma Notifications</strong><span>Central de avisos dos aplicativos do PRISMA</span></article>
+          <article><strong>Prisma Explorer</strong><span>Gerenciador de arquivos próprio em pastas autorizadas</span></article>
+          <article><strong>Prisma Workspace</strong><span>Áreas de trabalho diferentes com cor de destaque</span></article>
+          <article><strong>Prisma Capture</strong><span>Capturas de tela e gravação da tela</span></article>
+          <article><strong>Prisma Clipboard</strong><span>Histórico criptografado de textos e imagens copiados</span></article>
+          <article><strong>Prisma Game Mode</strong><span>Modo de jogo com monitoramento de desempenho</span></article>
+          <article><strong>Prisma Security</strong><span>Verificação local de arquivos e alertas de risco</span></article>
+          <article><strong>Prisma Widgets</strong><span>Relógio, calendário e clima na área de trabalho</span></article>
+        </div>
+        <p class="premium-help">A versão gratuita continua com Prisma OS, PRISMA AI, Navegador, Loja, Galeria, Downloads, Terminal e Configurações. Os 10 módulos acima exigem licença Premium ativa validada no servidor.</p>
+      </section>
+
+      <form id="premium-check-form" class="premium-card" novalidate>
+        <label class="premium-label" for="email-input">Já comprou? Informe seu e-mail</label>
+        <input id="email-input" class="premium-input" type="email" inputmode="email" autocomplete="email" spellcheck="false" placeholder="voce@exemplo.com" />
+        <button id="premium-check-button" class="buy-premium-button premium-activate-button" type="submit">VERIFICAR MINHA COMPRA</button>
+        <p id="premium-check-status" class="premium-status" role="status" aria-live="polite"></p>
+        <p class="premium-help">O robô confere seu e-mail no cadastro de compras aprovadas. Se houver licença ativa, ele libera a ativação abaixo. Se não houver compra, você vai direto para o checkout oficial.</p>
+      </form>
+
       <form id="premium-form" class="premium-card" novalidate>
-        <label class="premium-label" for="license-input">Sua licença individual</label>
+        <label class="premium-label" for="license-input">Sua licença individual (enviada no seu e-mail após o pagamento)</label>
         <input id="license-input" class="premium-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="PRISMA-XXXX-XXXX-XXXX-XXXX" required />
         <button id="premium-activate" class="buy-premium-button premium-activate-button" type="submit">ATIVAR PREMIUM</button>
         <p id="premium-status" class="premium-status" role="status" aria-live="polite"></p>

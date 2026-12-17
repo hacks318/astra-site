@@ -410,6 +410,27 @@ test("premium licenses flow: webhook mints, activation gates the download, refun
     assert.equal(reused.status, 401);
     assert.equal((await reused.json()).code, "DOWNLOAD_TICKET_INVALID");
 
+    // Robô de e-mail: comprador é reconhecido; desconhecido vai para a compra.
+    const checkBuyer = await fetch(`${api}/v1/premium/check-email`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "COMPRADOR@example.com" })
+    });
+    assert.equal(checkBuyer.status, 200);
+    const buyerBody = await checkBuyer.json();
+    assert.equal(buyerBody.action, "activate");
+    assert.equal(buyerBody.hasActiveLicense, true);
+    assert.equal(buyerBody.premium, true);
+
+    const checkStranger = await fetch(`${api}/v1/premium/check-email`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "desconhecido@example.com" })
+    });
+    assert.equal(checkStranger.status, 200);
+    const strangerBody = await checkStranger.json();
+    assert.equal(strangerBody.action, "buy");
+    assert.equal(strangerBody.registered, false);
+    assert.equal(strangerBody.premium, false);
+
     // Reembolso revoga a licença e invalida o token na hora.
     assert.equal((await postWebhook({ ...approvedPayload, order_status: "refunded", webhook_event_type: "order_refunded" })).status, 200);
     assert.equal((await fetch(`${api}/v1/premium/status`, { headers: { Authorization: `Bearer ${token}` } })).status, 401);
@@ -419,6 +440,26 @@ test("premium licenses flow: webhook mints, activation gates the download, refun
     });
     assert.equal(afterRefund.status, 403);
     assert.equal((await afterRefund.json()).code, "LICENSE_BLOCKED");
+
+    // Site admin: login por token emite sessão e download grátis exige sessão.
+    const badLogin = await fetch(`${api}/v1/admin/login`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: "errado" })
+    });
+    assert.equal(badLogin.status, 401);
+    const adminLogin = await fetch(`${api}/v1/admin/login`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: "admin-test-token" })
+    });
+    assert.equal(adminLogin.status, 200);
+    const adminSession = (await adminLogin.json()).token;
+    assert.ok(adminSession);
+    assert.equal((await fetch(`${api}/v1/admin/premium-download`, { method: "HEAD" })).status, 401);
+    const adminHead = await fetch(`${api}/v1/admin/premium-download`, {
+      method: "HEAD", headers: { Authorization: `Bearer ${adminSession}` }
+    });
+    assert.equal(adminHead.status, 200);
+    assert.equal(adminHead.headers.get("content-length"), String("FAKE-PREMIUM-INSTALLER".length));
 
     // Admin pode emitir licença manual (suporte) só com o token administrativo.
     const noAdmin = await fetch(`${api}/v1/admin/licenses`, {

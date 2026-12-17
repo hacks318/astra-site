@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, safeStorage, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, nativeImage, safeStorage, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { discoverLGTVs, isPrivateIPv4, LGTVSession } = require("./lg-tv");
 const { isAuthorizedMainAppEvent } = require("./ipc-security");
@@ -744,6 +745,26 @@ async function accountRequest(account, route, options = {}) {
   return result;
 }
 
+const PREMIUM_FEATURE_IDS = Object.freeze([
+  "center", "manager", "notifications", "explorer", "workspace",
+  "capture", "clipboard", "gamemode", "security", "widgets"
+]);
+const PREMIUM_FEATURE_LABELS = Object.freeze({
+  center: "Prisma Center", manager: "Prisma Manager", notifications: "Prisma Notifications",
+  explorer: "Prisma Explorer", workspace: "Prisma Workspace", capture: "Prisma Capture",
+  clipboard: "Prisma Clipboard", gamemode: "Prisma Game Mode", security: "Prisma Security",
+  widgets: "Prisma Widgets"
+});
+const premiumCache = { checkedAt: 0, premium: false };
+
+function validatePremiumFeature(value) {
+  const feature = String(value || "").trim();
+  if (!PREMIUM_FEATURE_IDS.includes(feature)) {
+    throw new Error("Recurso Premium desconhecido.");
+  }
+  return feature;
+}
+
 function getPremiumSettings(settings = readSettings()) {
   if (!settings.premium?.encryptedToken) return null;
   if (!safeStorage.isEncryptionAvailable()) {
@@ -784,15 +805,227 @@ async function premiumRequest(apiBase, route, options = {}) {
   return result;
 }
 
+async function verifyPremiumAccess(force = false) {
+  const now = Date.now();
+  // Cache curto: um reembolso no servidor invalida o token na próxima checagem.
+  if (!force && premiumCache.checkedAt && now - premiumCache.checkedAt < 60_000) {
+    return premiumCache.premium;
+  }
+  const stored = getPremiumSettings();
+  if (!stored || !stored.apiBase) {
+    premiumCache.checkedAt = now;
+    premiumCache.premium = false;
+    return false;
+  }
+  try {
+    const result = await premiumRequest(stored.apiBase, "/v1/premium/status", { token: stored.token });
+    premiumCache.checkedAt = now;
+    premiumCache.premium = Boolean(result.premium);
+    return premiumCache.premium;
+  } catch {
+    premiumCache.checkedAt = now;
+    premiumCache.premium = false;
+    return false;
+  }
+}
+
+async function requirePremiumFeature(featureValue) {
+  const feature = validatePremiumFeature(featureValue);
+  if (!(await verifyPremiumAccess())) {
+    const error = new Error(`${PREMIUM_FEATURE_LABELS[feature]} é um recurso Premium. Ative uma licença válida para usar.`);
+    error.code = "PREMIUM_REQUIRED";
+    throw error;
+  }
+  return feature;
+}
+
+function runWindowsCommand(executable, args, timeoutMs = 30_000, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, {
+      shell: false,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...options
+    });
+    let output = "";
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      finish(new Error("O comando local demorou demais e foi encerrado."));
+    }, timeoutMs);
+    child.stdout?.on("data", (chunk) => { output = `${output}${chunk.toString()}`.slice(-1024 * 1024); });
+    child.stderr?.on("data", (chunk) => { output = `${output}${chunk.toString()}`.slice(-1024 * 1024); });
+    child.once?.("error", (error) => finish(new Error(`Não foi possível executar ${path.basename(executable)}: ${error.message}`)));
+    child.once?.("close", (code) => {
+      const cleaned = output.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+      if (code !== 0) {
+        const message = cleaned.split("\n").filter(Boolean).slice(-3).join(" ");
+        const error = new Error(message || `O comando saiu com código ${code}.`);
+        error.exitCode = code;
+        finish(error);
+      } else {
+        finish(null, cleaned);
+      }
+    });
+  });
+}
+
+function powerShellScript(script, timeoutMs = 30_000) {
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return runWindowsCommand("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], timeoutMs);
+}
+
+function parseWifiStatus(output) {
+  const text = String(output || "");
+  const field = (label) => {
+    const match = text.match(new RegExp(`${label.split(" ").join("\\s+")}\\s*:\\s*(.+)$`, "im"));
+    return match?.[1]?.trim() || "";
+  };
+  const ssid = field("SSID");
+  const state = field("Estado") || field("State");
+  const rawSignal = field("Sinal") || field("Signal");
+  const signal = Number.parseInt(rawSignal.replace(/[^\d]/g, ""), 10);
+  return {
+    available: Boolean(ssid || state),
+    connected: /conectado|connected/i.test(state),
+    ssid,
+    state,
+    signalPercent: Number.isFinite(signal) ? Math.max(0, Math.min(100, signal)) : null
+  };
+}
+
+function parsePowerShellJson(output) {
+  const text = String(output || "").trim();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function clampPercent(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error("Informe um valor entre 0 e 100.");
+  return Math.max(0, Math.min(100, Math.round(number)));
+}
+
+function clamp01(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error("Informe um valor válido.");
+  return Math.max(0, Math.min(1, number));
+}
+
+let lastCpuSample = null;
+function readCpuPercent() {
+  const cpus = os.cpus();
+  const totals = cpus.reduce((acc, cpu) => {
+    const t = cpu.times;
+    acc.idle += t.idle;
+    acc.total += t.user + t.nice + t.sys + t.idle + t.irq;
+    return acc;
+  }, { idle: 0, total: 0 });
+  if (!lastCpuSample || totals.total <= lastCpuSample.total) {
+    lastCpuSample = totals;
+    return 0;
+  }
+  const idleDelta = totals.idle - lastCpuSample.idle;
+  const totalDelta = totals.total - lastCpuSample.total;
+  lastCpuSample = totals;
+  if (totalDelta <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((1 - idleDelta / totalDelta) * 100)));
+}
+
+let cpuSampleTimer = null;
+function startCpuSampler() {
+  if (cpuSampleTimer) return;
+  readCpuPercent();
+  cpuSampleTimer = setInterval(() => readCpuPercent(), 1000);
+  cpuSampleTimer.unref?.();
+}
+
+function premiumDirectory() {
+  return path.join(app.getPath("userData"), "Prisma", "Premium");
+}
+
+function premiumDataPath(name) {
+  return path.join(premiumDirectory(), name);
+}
+
+function ensurePremiumDirectory() {
+  fs.mkdirSync(premiumDirectory(), { recursive: true });
+  return premiumDirectory();
+}
+
+function readPremiumJson(name, fallback) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(premiumDataPath(name), "utf8"));
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writePremiumJson(name, value) {
+  ensurePremiumDirectory();
+  const tempPath = premiumDataPath(`${name}.tmp-${process.pid}`);
+  fs.writeFileSync(tempPath, JSON.stringify(value, null, 2), "utf8");
+  fs.renameSync(tempPath, premiumDataPath(name));
+}
+
+function encryptPremiumText(value) {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("A proteção de dados Premium do Windows não está disponível.");
+  }
+  return safeStorage.encryptString(String(value)).toString("base64");
+}
+
+function decryptPremiumText(value) {
+  if (!value) return "";
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("A proteção de dados Premium do Windows não está disponível.");
+  }
+  return safeStorage.decryptString(Buffer.from(String(value), "base64"));
+}
+
+function notifyPremiumStateChanged() {
+  mainWindow?.webContents.send("premium:changed", { premium: premiumCache.premium });
+}
+
+function isPathInsideAnyRoot(target, roots) {
+  const resolved = path.resolve(target);
+  return roots.some((root) => {
+    const resolvedRoot = path.resolve(root);
+    return resolved === resolvedRoot || resolved.startsWith(`${resolvedRoot}${path.sep}`);
+  });
+}
+
+let clipboardTimer = null;
+let clipboardBaselineSignature = "";
+function clipboardSignature(entry) {
+  return createHash("sha256").update(JSON.stringify(entry || {})).digest("hex");
+}
+
 ipcMain.handle("premium:status", async (event) => {
   requireMainAppEvent(event);
   const stored = getPremiumSettings();
-  if (!stored) return { premium: false, apiBase: "" };
+  if (!stored) return { premium: false, apiBase: "", features: [...PREMIUM_FEATURE_IDS] };
   try {
     const result = await premiumRequest(stored.apiBase, "/v1/premium/status", { token: stored.token });
-    return { premium: Boolean(result.premium), codeLast4: result.codeLast4 || stored.codeLast4, apiBase: stored.apiBase };
+    premiumCache.checkedAt = Date.now();
+    premiumCache.premium = Boolean(result.premium);
+    return { premium: Boolean(result.premium), codeLast4: result.codeLast4 || stored.codeLast4, apiBase: stored.apiBase, features: [...PREMIUM_FEATURE_IDS] };
   } catch (error) {
-    return { premium: false, apiBase: stored.apiBase, codeLast4: stored.codeLast4, error: error.message };
+    premiumCache.checkedAt = Date.now();
+    premiumCache.premium = false;
+    return { premium: false, apiBase: stored.apiBase, codeLast4: stored.codeLast4, error: error.message, features: [...PREMIUM_FEATURE_IDS] };
   }
 });
 
@@ -816,6 +1049,9 @@ ipcMain.handle("premium:activate", async (event, input) => {
     activatedAt: new Date().toISOString()
   };
   writeSettings(settings);
+  premiumCache.checkedAt = Date.now();
+  premiumCache.premium = true;
+  notifyPremiumStateChanged();
   return { premium: true, codeLast4: result.codeLast4 || "", apiBase };
 });
 
@@ -830,8 +1066,544 @@ ipcMain.handle("premium:deactivate", async (event) => {
   const settings = readSettings();
   delete settings.premium;
   writeSettings(settings);
+  premiumCache.checkedAt = Date.now();
+  premiumCache.premium = false;
+  notifyPremiumStateChanged();
   return { premium: false };
 });
+
+ipcMain.handle("premium:center", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("center");
+  const [wifiOutput, bluetoothOutput] = await Promise.all([
+    runWindowsCommand("netsh.exe", ["wlan", "show", "interfaces"], 15_000).catch(() => ""),
+    powerShellScript([
+      "$bt = Get-Service -Name bthserv -ErrorAction SilentlyContinue;",
+      "if ($bt) { \"$($bt.Status)\" } else { \"unavailable\" }"
+    ].join(" "), 10_000).catch(() => "unavailable")
+  ]);
+  const wifi = parseWifiStatus(wifiOutput);
+  return {
+    wifi,
+    bluetooth: {
+      available: bluetoothOutput !== "unavailable" && bluetoothOutput !== "",
+      running: /Running/i.test(bluetoothOutput)
+    },
+    displayBrightness: null,
+    systemVolume: null,
+    note: "Brilho e volume exatos dependem do hardware/driver; o Center tenta ajustá-los e informa o resultado real."
+  };
+});
+
+ipcMain.handle("premium:center:action", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("center");
+  const action = String(input?.action || "");
+  const value = input?.value;
+  if (action === "wifi-toggle") {
+    const enabled = value === true;
+    const interfaceName = String(input?.interfaceName || "Wi-Fi").replace(/[^A-Za-z0-9 _.-]/g, "").slice(0, 64);
+    if (!interfaceName) throw new Error("Adaptador Wi-Fi inválido.");
+    const output = await runWindowsCommand("netsh.exe", ["wlan", "set", "interface", `name=${interfaceName}`, enabled ? "admin=enable" : "admin=disable"], 20_000);
+    return { action, enabled, output: output.slice(-300) };
+  }
+  if (action === "bluetooth-toggle") {
+    const enabled = value === true;
+    await powerShellScript(enabled ? "Start-Service -Name bthserv -ErrorAction Stop" : "Stop-Service -Name bthserv -ErrorAction Stop -Force", 20_000);
+    return { action, enabled };
+  }
+  if (action === "brightness") {
+    const percent = clampPercent(value);
+    await powerShellScript(`(Get-WmiObject -Namespace root/wmi -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1, ${percent})`);
+    return { action, percent };
+  }
+  if (action === "volume") {
+    const percent = clampPercent(value);
+    const direction = input?.direction === "down" ? "down" : "up";
+    const steps = Math.max(1, Math.min(25, Math.round(percent / 4)));
+    const virtualKey = direction === "down" ? 173 : 175;
+    const script = [
+      "Add-Type -TypeDefinition @\"",
+      "using System;",
+      "using System.Runtime.InteropServices;",
+      "public static class PrismaVolKeys {",
+      "  [DllImport(\"user32.dll\")] static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);",
+      `  public static void Press(byte vk) { keybd_event(vk, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(40); keybd_event(vk, 0, 2, UIntPtr.Zero); }`,
+      "}"
+    ].join("\n") + "\"@\n" + `for ($i = 0; $i -lt ${steps}; $i++) { [PrismaVolKeys]::Press(${virtualKey}); Start-Sleep -Milliseconds 40 }`;
+    await powerShellScript(script, 30_000);
+    return { action, percent, direction, steps, note: "O Windows ajusta em passos de tecla de volume (VK_VOLUME_UP/DOWN); o percentual final depende do driver de áudio." };
+  }
+  throw new Error("Ação do Prisma Center não permitida.");
+});
+
+ipcMain.handle("premium:manager", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("manager");
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const [gpuData, processData] = await Promise.all([
+    powerShellScript([
+      "$g = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1 Name,AdapterRAM,DriverVersion;",
+      "if ($g) { $g | ConvertTo-Json -Compress }"
+    ].join(" "), 15_000).catch(() => ""),
+    powerShellScript([
+      "Get-Process | Sort-Object CPU -Descending | Select-Object -First 25 Name,Id,CPU,WorkingSet64 | ConvertTo-Json -Compress"
+    ].join(" "), 15_000).catch(() => "[]")
+  ]);
+  const gpu = parsePowerShellJson(gpuData) || {};
+  let processes = parsePowerShellJson(processData);
+  if (!Array.isArray(processes)) processes = processes ? [processes] : [];
+  return {
+    cpuPercent: readCpuPercent(),
+    memory: {
+      totalBytes: totalMem,
+      freeBytes: freeMem,
+      usedPercent: totalMem ? Math.round(((totalMem - freeMem) / totalMem) * 100) : 0
+    },
+    gpu: {
+      name: String(gpu.Name || "GPU não informada"),
+      adapterRamBytes: Number(gpu.AdapterRAM) || null,
+      driverVersion: String(gpu.DriverVersion || "")
+    },
+    processes: processes.slice(0, 25).map((process) => ({
+      name: String(process.Name || "Processo"),
+      pid: Number(process.Id) || null,
+      cpuSeconds: Number(process.CPU) || 0,
+      memoryMb: Number(process.WorkingSet64) ? Math.round(Number(process.WorkingSet64) / 1024 / 1024) : 0
+    })),
+    uptimeSeconds: Math.round(os.uptime())
+  };
+});
+
+function readPremiumNotifications() {
+  const data = readPremiumJson("notifications.json", []);
+  if (!Array.isArray(data)) return [];
+  return data.filter((item) => item && typeof item === "object").slice(-200);
+}
+
+function writePremiumNotifications(items) {
+  writePremiumJson("notifications.json", items.slice(-200));
+}
+
+ipcMain.handle("premium:notifications:list", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("notifications");
+  return readPremiumNotifications();
+});
+
+ipcMain.handle("premium:notifications:add", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("notifications");
+  const items = readPremiumNotifications();
+  const source = String(input?.source || "PRISMA").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || "PRISMA";
+  const title = String(input?.title || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 160);
+  const body = String(input?.body || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 600);
+  if (!title && !body) throw new Error("Informe um título ou texto para a notificação.");
+  const notification = { id: randomUUID(), source, title, body, read: false, createdAt: new Date().toISOString() };
+  items.push(notification);
+  writePremiumNotifications(items);
+  mainWindow?.webContents.send("premium:notifications:changed", notification);
+  return notification;
+});
+
+ipcMain.handle("premium:notifications:update", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("notifications");
+  const id = String(input?.id || "");
+  const items = readPremiumNotifications();
+  const target = items.find((item) => item.id === id);
+  if (!target) throw new Error("Notificação não encontrada.");
+  if (input?.action === "read") target.read = true;
+  else if (input?.action === "unread") target.read = false;
+  else if (input?.action === "delete") {
+    writePremiumNotifications(items.filter((item) => item.id !== id));
+    return { deleted: true };
+  } else if (input?.action === "clear-read") {
+    writePremiumNotifications(items.filter((item) => !item.read));
+    return { cleared: true };
+  } else {
+    throw new Error("Ação de notificação não permitida.");
+  }
+  writePremiumNotifications(items);
+  return target;
+});
+
+ipcMain.handle("premium:explorer:list", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("explorer");
+  const requested = String(input?.path || "").trim();
+  const directory = requested ? path.resolve(requested) : app.getPath("documents");
+  const roots = [
+    ...getAuthorizedPrismaRoots(),
+    path.join(premiumDirectory(), "workspace")
+  ];
+  if (!isPathInsideAnyRoot(directory, roots)) {
+    throw new Error("Este diretório não foi autorizado para o Prisma Explorer.");
+  }
+  const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+  return entries
+    .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
+    .map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory(), path: path.join(directory, entry.name) }));
+});
+
+ipcMain.handle("premium:explorer:home", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("explorer");
+  return { documents: app.getPath("documents"), pictures: app.getPath("pictures"), downloads: app.getPath("downloads") };
+});
+
+function readWorkspaces() {
+  const stored = readPremiumJson("workspaces.json", null);
+  if (stored && Array.isArray(stored.items) && typeof stored.activeId === "string") return stored;
+  return {
+    activeId: "default",
+    items: [
+      { id: "default", name: "Trabalho", accent: "#8d74ff", wallpaper: "padrão", createdAt: new Date().toISOString() }
+    ]
+  };
+}
+
+function writeWorkspaces(data) {
+  writePremiumJson("workspaces.json", data);
+}
+
+ipcMain.handle("premium:workspaces:list", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("workspace");
+  return readWorkspaces();
+});
+
+ipcMain.handle("premium:workspaces:create", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("workspace");
+  const data = readWorkspaces();
+  const name = String(input?.name || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 60);
+  if (!name) throw new Error("Informe o nome da área de trabalho.");
+  if (data.items.length >= 12) throw new Error("Limite de 12 áreas de trabalho atingido.");
+  const accentRaw = String(input?.accent || "#8d74ff").trim();
+  const accent = /^#[0-9a-f]{6}$/i.test(accentRaw) ? accentRaw : "#8d74ff";
+  const workspace = { id: randomUUID(), name, accent, wallpaper: String(input?.wallpaper || "padrão").slice(0, 40), createdAt: new Date().toISOString() };
+  data.items.push(workspace);
+  data.activeId = workspace.id;
+  writeWorkspaces(data);
+  mainWindow?.webContents.send("premium:workspace:changed", data);
+  return data;
+});
+
+ipcMain.handle("premium:workspaces:select", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("workspace");
+  const data = readWorkspaces();
+  const id = String(input?.id || "");
+  if (!data.items.some((item) => item.id === id)) throw new Error("Área de trabalho não encontrada.");
+  data.activeId = id;
+  writeWorkspaces(data);
+  mainWindow?.webContents.send("premium:workspace:changed", data);
+  return data;
+});
+
+ipcMain.handle("premium:workspaces:delete", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("workspace");
+  const data = readWorkspaces();
+  const id = String(input?.id || "");
+  if (data.items.length <= 1) throw new Error("Mantenha pelo menos uma área de trabalho.");
+  if (!data.items.some((item) => item.id === id)) throw new Error("Área de trabalho não encontrada.");
+  data.items = data.items.filter((item) => item.id !== id);
+  if (data.activeId === id) data.activeId = data.items[0].id;
+  writeWorkspaces(data);
+  mainWindow?.webContents.send("premium:workspace:changed", data);
+  return data;
+});
+
+async function capturePremiumScreen() {
+  const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1920, height: 1080 } });
+  const source = sources.find((item) => item.id.startsWith("screen:")) || sources[0];
+  if (!source) throw new Error("Nenhuma tela disponível para captura.");
+  const image = source.thumbnail;
+  if (!image || image.isEmpty()) throw new Error("A captura da tela voltou vazia.");
+  return { image, sourceName: source.name || "Tela" };
+}
+
+ipcMain.handle("premium:capture:screenshot", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("capture");
+  const { image, sourceName } = await capturePremiumScreen();
+  const capturesDir = premiumDataPath("captures");
+  fs.mkdirSync(capturesDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const fileName = `prisma-capture-${stamp}.png`;
+  const filePath = path.join(capturesDir, fileName);
+  await fs.promises.writeFile(filePath, image.toPNG());
+  return { filePath, fileName, sourceName, savedAt: new Date().toISOString() };
+});
+
+ipcMain.handle("premium:capture:start", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("capture");
+  if (activeScreenRecording) throw new Error("Já existe uma gravação em andamento.");
+  if (!mainWindow) throw new Error("A janela principal do PRISMA não está disponível para gravar.");
+  const capturesDir = premiumDataPath("captures");
+  fs.mkdirSync(capturesDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const filePath = path.join(capturesDir, `prisma-recording-${stamp}.webm`);
+  // A gravação roda na própria janela principal: só ela tem permissão de
+  // desktop capture neste app (uma BrowserWindow oculta sem handlers de
+  // permissão não conseguiria capturar a tela).
+  activeScreenRecording = { window: mainWindow, filePath, startedAt: Date.now() };
+  const started = await mainWindow.webContents.executeJavaScript(`(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:0:0' } }
+      });
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const chunks = [];
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      window.__prismaRecorder = { recorder, stream, chunks };
+      recorder.start(1000);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: String(error && error.message || error) };
+    }
+  })()`);
+  if (!started?.ok) {
+    activeScreenRecording = null;
+    throw new Error(`Não foi possível iniciar a gravação: ${started?.error || "erro desconhecido"}`);
+  }
+  return { recording: true, filePath };
+});
+
+ipcMain.handle("premium:capture:stop", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("capture");
+  if (!activeScreenRecording) throw new Error("Nenhuma gravação em andamento.");
+  const filePath = activeScreenRecording.filePath;
+  activeScreenRecording = null;
+  const bytes = await mainWindow.webContents.executeJavaScript(`(async () => {
+    const held = window.__prismaRecorder;
+    if (!held) return null;
+    window.__prismaRecorder = null;
+    await new Promise((resolve) => {
+      held.recorder.onstop = resolve;
+      try { held.recorder.stop(); } catch { resolve(); }
+    });
+    held.stream.getTracks().forEach(t => t.stop());
+    const blob = new Blob(held.chunks, { type: 'video/webm' });
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  })()`);
+  if (!bytes) throw new Error("A gravação foi encerrada sem dados.");
+  await fs.promises.writeFile(filePath, Buffer.from(bytes));
+  mainWindow?.webContents.send("premium:capture:state", { recording: false, filePath, savedAt: new Date().toISOString() });
+  return { stopped: true, filePath };
+});
+
+function readClipboardHistory() {
+  const stored = readPremiumJson("clipboard.json", []);
+  if (!Array.isArray(stored)) return [];
+  return stored.filter((item) => item && typeof item === "object").slice(-100);
+}
+
+function writeClipboardHistory(items) {
+  writePremiumJson("clipboard.json", items.slice(-100));
+}
+
+function currentClipboardEntry() {
+  const formats = clipboard.availableFormats();
+  const image = clipboard.readImage();
+  if (image && !image.isEmpty() && formats.some((format) => /image|bitmap/i.test(format))) {
+    const png = image.toPNG();
+    return {
+      kind: "image",
+      text: "",
+      imageDataUrl: `data:image/png;base64,${png.toString("base64")}`,
+      capturedAt: new Date().toISOString()
+    };
+  }
+  const text = clipboard.readText();
+  if (text) {
+    return { kind: "text", text: text.slice(0, 20000), imageDataUrl: "", capturedAt: new Date().toISOString() };
+  }
+  return null;
+}
+
+function startClipboardWatcher() {
+  if (clipboardTimer) return;
+  const initial = currentClipboardEntry();
+  clipboardBaselineSignature = initial ? clipboardSignature(initial) : "";
+  clipboardTimer = setInterval(async () => {
+    try {
+      const entry = currentClipboardEntry();
+      if (!entry) return;
+      const signature = clipboardSignature({ kind: entry.kind, text: entry.text, imageDataUrl: entry.imageDataUrl });
+      if (signature === clipboardBaselineSignature) return;
+      clipboardBaselineSignature = signature;
+      if (!(await verifyPremiumAccess())) return;
+      const items = readClipboardHistory();
+      const encrypted = entry.kind === "text"
+        ? { ...entry, encryptedText: encryptPremiumText(entry.text), text: "" }
+        : entry;
+      items.push({ id: randomUUID(), ...encrypted, signature });
+      writeClipboardHistory(items);
+      mainWindow?.webContents.send("premium:clipboard:changed", { total: items.length });
+    } catch {}
+  }, 1500);
+  clipboardTimer.unref?.();
+}
+
+ipcMain.handle("premium:clipboard:list", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("clipboard");
+  return readClipboardHistory().map((item) => {
+    if (item.kind !== "text") return item;
+    try {
+      return { ...item, text: item.encryptedText ? decryptPremiumText(item.encryptedText) : item.text || "" };
+    } catch {
+      return { ...item, text: "" };
+    }
+  }).slice(-100).reverse();
+});
+
+ipcMain.handle("premium:clipboard:restore", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("clipboard");
+  const items = readClipboardHistory();
+  const target = items.find((item) => item.id === String(input?.id || ""));
+  if (!target) throw new Error("Item copiado não encontrado.");
+  if (target.kind === "image" && target.imageDataUrl) {
+    const base64 = String(target.imageDataUrl).replace(/^data:image\/png;base64,/, "");
+    clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(base64, "base64")));
+  } else {
+    const text = target.encryptedText ? decryptPremiumText(target.encryptedText) : target.text || "";
+    if (!text) throw new Error("Texto deste item não está disponível.");
+    clipboard.writeText(text);
+  }
+  clipboardBaselineSignature = clipboardSignature({ kind: target.kind, text: target.text || "", imageDataUrl: target.imageDataUrl || "" });
+  return { restored: true };
+});
+
+ipcMain.handle("premium:clipboard:clear", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("clipboard");
+  writeClipboardHistory([]);
+  clipboardBaselineSignature = "";
+  return { cleared: true };
+});
+
+ipcMain.handle("premium:gamemode:status", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("gamemode");
+  const settings = readSettings();
+  return {
+    enabled: settings.premiumGameMode === true,
+    cpuPercent: readCpuPercent(),
+    memoryUsedPercent: (() => {
+      const total = os.totalmem();
+      return total ? Math.round(((total - os.freemem()) / total) * 100) : 0;
+    })()
+  };
+});
+
+ipcMain.handle("premium:gamemode:toggle", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("gamemode");
+  const enabled = input?.enabled === true;
+  const settings = readSettings();
+  settings.premiumGameMode = enabled;
+  writeSettings(settings);
+  if (enabled) {
+    await powerShellScript([
+      "powercfg /setactive SCHEME_MIN",
+      "Get-Process | Where-Object { $_.Name -match 'GameBar|Widget|SearchHost|RuntimeBroker' } | Select-Object -First 20 | ForEach-Object { try { $_.PriorityClass = 'BelowNormal' } catch {} }"
+    ].join("; "), 20_000).catch(() => {});
+  } else {
+    await powerShellScript("powercfg /setactive SCHEME_CURRENT", 20_000).catch(() => {});
+  }
+  return { enabled, cpuPercent: readCpuPercent() };
+});
+
+function scanFileForSecurity(filePath) {
+  const findings = [];
+  const ext = path.extname(filePath).toLowerCase();
+  const name = path.basename(filePath).toLowerCase();
+  const dangerousExtensions = new Set([".exe", ".msi", ".bat", ".cmd", ".vbs", ".js", ".jse", ".ps1", ".scr", ".com", ".pif", ".hta", ".lnk", ".jar"]);
+  if (dangerousExtensions.has(ext)) findings.push({ level: "revisar", message: `Extensão executável (${ext}) exige revisão antes de abrir.` });
+  if (/^(setup|install|crack|keygen|free_download|ativador)/i.test(name)) findings.push({ level: "revisar", message: "Nome de arquivo típico de instalador/ativador não oficial." });
+  if (name.includes(" ") && ext === ".exe") findings.push({ level: "info", message: "Executável com espaços no nome; confirme a origem." });
+  return findings;
+}
+
+ipcMain.handle("premium:security:scan", async (event, input) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("security");
+  const requested = String(input?.path || "").trim();
+  const target = requested ? path.resolve(requested) : app.getPath("documents");
+  const roots = getAuthorizedPrismaRoots();
+  if (!isPathInsideAnyRoot(target, roots)) {
+    throw new Error("Este caminho não foi autorizado para verificação do Prisma Security.");
+  }
+  const stat = await fs.promises.stat(target);
+  const findings = [];
+  let filesScanned = 0;
+  async function scan(current, depth = 0) {
+    const currentStat = await fs.promises.stat(current);
+    if (!currentStat.isDirectory()) {
+      filesScanned += 1;
+      for (const finding of scanFileForSecurity(current)) findings.push({ path: current, ...finding });
+      return;
+    }
+    if (depth > 6) return;
+    const entries = await fs.promises.readdir(current, { withFileTypes: true });
+    for (const entry of entries) {
+      if (filesScanned > 2000) return;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) await scan(full, depth + 1);
+      else {
+        filesScanned += 1;
+        for (const finding of scanFileForSecurity(full)) findings.push({ path: full, ...finding });
+      }
+    }
+  }
+  await scan(target);
+  const hasReview = findings.some((finding) => finding.level === "revisar");
+  return {
+    path: target,
+    filesScanned,
+    findings: findings.slice(0, 200),
+    score: hasReview ? 65 : 100,
+    level: hasReview ? "revisar" : "ok",
+    scannedAt: new Date().toISOString(),
+    disclaimer: "Verificação local de padrões de risco. Não substitui um antivírus; o PRISMA não executa os arquivos verificados."
+  };
+});
+
+ipcMain.handle("premium:widgets", async (event) => {
+  requireMainAppEvent(event);
+  await requirePremiumFeature("widgets");
+  const now = new Date();
+  let weather = null;
+  try {
+    const response = await fetch("https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code&timezone=auto", { signal: AbortSignal.timeout(8000) });
+    if (response.ok) {
+      const data = await response.json();
+      const current = data?.current || {};
+      weather = {
+        temperature: typeof current.temperature_2m === "number" ? current.temperature_2m : null,
+        code: typeof current.weather_code === "number" ? current.weather_code : null,
+        time: current.time || ""
+      };
+    }
+  } catch {}
+  return {
+    now: now.toISOString(),
+    clock: now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+    date: now.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+    weather
+  };
+});
+
+let activeScreenRecording = null;
 
 ipcMain.handle("account:get", (event) => {
   requireMainAppEvent(event);
@@ -1537,7 +2309,17 @@ app.whenReady().then(() => {
       requestsAudioOnly
     );
   });
+  // Prisma Capture: a janela principal pode pedir captura de tela SOMENTE
+  // depois de validar a licença Premium no handler (requirePremiumFeature).
+  // Este handler apenas aprova o pedido técnico; o gate Premium já ocorreu
+  // antes, no IPC premium:capture:start.
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const audioRequested = Boolean(request.audioRequested);
+    callback({ video: request.videoRequested ? { id: "screen:0:0" } : undefined, audio: audioRequested ? {} : undefined });
+  });
   createWindow();
+  startCpuSampler();
+  startClipboardWatcher();
   const config = getPublicSettings(readSettings());
   if (config.provider === "ollama") {
     warmLocalModel(config).catch((error) => {

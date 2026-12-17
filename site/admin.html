@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#080b18" />
+    <title>PRISMA Admin — Área interna</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./premium.css" />
+    <link rel="stylesheet" href="./admin.css" />
+  </head>
+  <body>
+    <div class="tech-bg" aria-hidden="true">
+      <canvas id="tech-bg-canvas"></canvas>
+      <span class="tech-orb tech-orb-violet"></span>
+      <span class="tech-orb tech-orb-cyan"></span>
+      <span class="tech-orb tech-orb-magenta"></span>
+    </div>
+    <header class="topbar">
+      <a class="brand" href="./index.html" aria-label="Voltar ao site PRISMA"><span class="brand-mark">P</span><span>PRISMA</span></a>
+      <nav aria-label="Navegação principal">
+        <a href="./index.html">Início</a>
+        <a href="./premium.html">Premium</a>
+        <span class="admin-badge">ADMIN</span>
+      </nav>
+    </header>
+    <main class="premium-main admin-main">
+      <p class="eyebrow"><span class="live-dot"></span>ÁREA INTERNA</p>
+      <h1>Administração do Prisma OS Premium.</h1>
+      <p class="premium-description">Acesso restrito à equipe. Entre com o token administrativo do servidor para gerar licenças de teste e baixar o instalador Premium grátis.</p>
+
+      <form id="admin-login-form" class="premium-card" novalidate>
+        <label class="premium-label" for="admin-token-input">Token administrativo</label>
+        <input id="admin-token-input" class="premium-input" type="password" autocomplete="current-password" placeholder="Token guardado no servidor (PRISMA_ADMIN_TOKEN)" required />
+        <button id="admin-login-button" class="buy-premium-button premium-activate-button" type="submit">ENTRAR NA ÁREA ADMIN</button>
+        <p id="admin-login-status" class="premium-status" role="status" aria-live="polite"></p>
+        <p class="premium-help">O token fica só nesta sessão do navegador (sessionStorage) e é revalidado no servidor a cada ação. Não compartilhe este link: o token é o único cadeado.</p>
+      </form>
+
+      <section id="admin-panel" class="premium-card" hidden>
+        <h2>Sessão administrativa ativa</h2>
+        <p class="premium-help" id="admin-session-info"></p>
+        <div class="premium-actions">
+          <button id="admin-download" class="buy-premium-button" type="button">Baixar Prisma OS Premium (grátis)</button>
+          <button id="admin-logout" class="premium-ghost-button" type="button">Sair</button>
+        </div>
+        <p id="admin-download-status" class="premium-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <form id="admin-license-form" class="premium-card" novalidate hidden>
+        <h2>Gerar licença de teste</h2>
+        <label class="premium-label" for="admin-license-email">E-mail (opcional)</label>
+        <input id="admin-license-email" class="premium-input" type="email" inputmode="email" autocomplete="email" placeholder="teste@exemplo.com" />
+        <button id="admin-license-button" class="buy-premium-button premium-activate-button" type="submit">GERAR LICENÇA</button>
+        <p id="admin-license-status" class="premium-status" role="status" aria-live="polite"></p>
+        <p id="admin-license-result" class="admin-license-result" hidden></p>
+      </form>
+    </main>
+    <footer class="footer"><a class="brand footer-brand" href="./index.html"><span class="brand-mark">P</span><span>PRISMA</span></a><p>Área interna — não divulgue.</p><span>© <span id="year"></span> PRISMA</span></footer>
+    <script src="./runtime-config.js"></script>
+    <script src="./site.js" defer></script>
+    <script src="./admin.js" defer></script>
+  </body>
+</html>

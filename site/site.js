@@ -77,6 +77,45 @@ if (year) year.textContent = String(new Date().getFullYear());
   window.addEventListener("resize", () => { resize(); if (reducedMotion) draw(); }, { passive: true });
 })();
 
+// Verificação de compra pela página inicial: quem informou o e-mail tem a
+// compra conferida no servidor; sem compra aprovada, vai direto ao checkout.
+(() => {
+  const form = document.getElementById("buyer-check-form");
+  const emailInput = document.getElementById("buyer-email");
+  const statusEl = document.getElementById("buyer-check-status");
+  if (!form || !emailInput || !statusEl) return;
+  const CHECKOUT_URL = "https://pay.kiwify.com.br/4trbZsQ";
+  const apiBase = String(window.PRISMA_API_BASE_URL || "https://prisma-os-api.serveousercontent.com/v1").trim().replace(/\/+$/, "");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const email = emailInput.value.trim();
+    if (!email) { statusEl.textContent = "Informe o e-mail usado na compra."; emailInput.focus(); return; }
+    statusEl.textContent = "Verificando sua compra no servidor...";
+    try {
+      const response = await fetch(`${apiBase}/premium/check-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Não foi possível verificar agora.");
+      if (payload.action === "activate" && payload.hasActiveLicense) {
+        statusEl.textContent = `Compra encontrada (licença final ${payload.codeLast4 || "****"}). Enviando para a ativação...`;
+        setTimeout(() => { window.location.href = "./premium.html"; }, 700);
+        return;
+      }
+      if (payload.action === "wait_payment") {
+        statusEl.textContent = "Compra localizada, pagamento ainda pendente. Aguarde a confirmação e tente novamente.";
+        return;
+      }
+      statusEl.textContent = "Nenhuma compra aprovada para este e-mail. Enviando ao checkout oficial...";
+      setTimeout(() => { window.location.href = CHECKOUT_URL; }, 900);
+    } catch (error) {
+      statusEl.textContent = `Não foi possível verificar agora (${error.message}). Se já pagou, abra a página Premium e insira sua licença.`;
+    }
+  });
+})();
+
 // COMPRAR PREMIUM: abre o checkout oficial da Kiwify configurado no servidor
 // (window.PRISMA_KIWIFY_CHECKOUT_URL, injetado no deploy a partir da variável
 // KIWIFY_CHECKOUT_URL). Sem checkout configurado, nenhum link é inventado.

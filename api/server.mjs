@@ -1,4 +1,6 @@
 ﻿import http from "node:http";
+import net from "node:net";
+import tls from "node:tls";
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
@@ -211,6 +213,11 @@ function createAccountStore(databasePath) {
       order_id TEXT NOT NULL DEFAULT '',
       received_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS premium_admin_sessions (
+      token_hash TEXT PRIMARY KEY,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
   `);
   return database;
 }
@@ -384,6 +391,14 @@ export function createAstraApi({
   premiumAdminToken = process.env.PRISMA_ADMIN_TOKEN || process.env.ASTRA_ADMIN_TOKEN || "",
   premiumDownloadPath = process.env.PRISMA_PREMIUM_DOWNLOAD_PATH || process.env.ASTRA_PREMIUM_DOWNLOAD_PATH || "",
   premiumDeliveryUrl = process.env.PRISMA_PREMIUM_DELIVERY_URL || "",
+  premiumDeliverySecret = process.env.PRISMA_PREMIUM_DELIVERY_SECRET || "",
+  premiumPublicBaseUrl = (process.env.PRISMA_PUBLIC_BASE_URL || "").replace(/\/+$/, ""),
+  smtpHost = process.env.SMTP_HOST || "",
+  smtpPort = Number.parseInt(process.env.SMTP_PORT || (process.env.SMTP_SECURE === "true" ? "465" : "587"), 10) || 587,
+  smtpSecure = process.env.SMTP_SECURE === "true",
+  smtpUser = process.env.SMTP_USER || "",
+  smtpPass = process.env.SMTP_PASS || "",
+  smtpFrom = process.env.SMTP_FROM || process.env.SMTP_USER || "",
   licensePepper = process.env.PRISMA_LICENSE_PEPPER || "",
   premiumMaxActivations = Number.parseInt(process.env.PRISMA_PREMIUM_MAX_ACTIVATIONS || "1", 10) || 1
 } = {}) {
@@ -482,18 +497,140 @@ export function createAstraApi({
     throw new Error("Não foi possível gerar uma licença única.");
   }
 
-  async function deliverLicense(email, code, orderId) {
-    if (!premiumDeliveryUrl || !email || !code) return;
+  function smtpSendCommand(socket, command) {
+    return new Promise((resolve, reject) => {
+      let buffer = "";
+      const onData = (chunk) => {
+        buffer += chunk.toString("utf8");
+        if (/\r\n\d{3} /.test(buffer) || /\r\n\d{3}\r\n/.test(buffer) || buffer.includes("\r\n250") || buffer.includes("\r\n220") || buffer.includes("\r\n221") || buffer.includes("\r\n235") || buffer.includes("\r\n334") || buffer.includes("\r\n354")) {
+          socket.off("data", onData);
+          resolve(buffer);
+        }
+      };
+      const onError = (error) => { cleanup(); reject(error); };
+      const cleanup = () => { socket.off("data", onData); socket.off("error", onError); };
+      socket.on("data", onData);
+      socket.once("error", onError);
+      socket.write(command.endsWith("\r\n") ? command : `${command}\r\n`, () => {});
+      setTimeout(() => { cleanup(); reject(new Error("Timeout SMTP.")); }, 10_000).unref?.();
+    });
+  }
+
+  async function sendLicenseEmailSmtp(email, code, orderId) {
+    if (!smtpHost || !smtpFrom) throw new Error("SMTP não configurado.");
+    const activationUrl = premiumPublicBaseUrl ? `${premiumPublicBaseUrl}/premium.html` : "";
+    const subject = "Sua licença Prisma OS Premium";
+    const text = [
+      "Pagamento aprovado! Obrigado pela compra do Prisma OS Premium.",
+      "",
+      `Sua licença individual: ${code}`,
+      "",
+      "Como ativar:",
+      "1) Abra a página Premium do site do PRISMA.",
+      "2) Veja se o seu e-mail está cadastrado ou cole a licença acima no campo de ativação.",
+      "3) Clique em ATIVAR PREMIUM. Se for válida, o download Premium é liberado na mesma hora.",
+      activationUrl ? `Ativar agora: ${activationUrl}` : "",
+      "",
+      `Pedido: ${orderId}`,
+      "Guarde esta licença: ela é individual e só deve ser usada por você."
+    ].filter(Boolean).join("\r\n");
+    const message = [
+      `From: ${smtpFrom}`,
+      `To: ${email}`,
+      `Subject: ${subject}`,
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      text,
+      "."
+    ].join("\r\n");
+    const socket = smtpSecure
+      ? tls.connect({ host: smtpHost, port: smtpPort, servername: smtpHost })
+      : net.connect({ host: smtpHost, port: smtpPort });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Timeout ao conectar no SMTP.")), 10_000);
+      socket.once(smtpSecure ? "secureConnect" : "connect", () => { clearTimeout(timer); resolve(); });
+      socket.once("error", (error) => { clearTimeout(timer); reject(error); });
+    });
     try {
+      await smtpSendCommand(socket, "EHLO prisma-os");
+      if (!smtpSecure && smtpUser && smtpPass) {
+        await smtpSendCommand(socket, "STARTTLS");
+        throw new Error("STARTTLS exige upgrade de socket não suportado neste servidor compacto; use SMTP_SECURE=true (porta 465) ou um serviço de entrega.");
+      }
+      if (smtpUser && smtpPass) {
+        await smtpSendCommand(socket, "AUTH LOGIN");
+        await smtpSendCommand(socket, Buffer.from(smtpUser).toString("base64"));
+        await smtpSendCommand(socket, Buffer.from(smtpPass).toString("base64"));
+      }
+      await smtpSendCommand(socket, `MAIL FROM:<${smtpFrom}>`);
+      await smtpSendCommand(socket, `RCPT TO:<${email}>`);
+      await smtpSendCommand(socket, "DATA");
+      await smtpSendCommand(socket, `${message}\r\n`);
+      await smtpSendCommand(socket, "QUIT");
+    } finally {
+      socket.destroy();
+    }
+  }
+
+  async function deliverLicense(email, code, orderId) {
+    // Robô de entrega: pagamento aprovado -> licença vai para o e-mail do
+    // comprador. Prioridade: SMTP próprio (SMTP_HOST/USER/PASS/FROM); depois
+    // serviço transacional (PRISMA_PREMIUM_DELIVERY_URL). Sem nenhum dos
+    // dois, a licença continua válida no cadastro e pode ser recuperada
+    // pela verificação de e-mail no site (check-email + activate).
+    if (!email || !code) return;
+    if (smtpHost && smtpFrom) {
+      try {
+        await sendLicenseEmailSmtp(email, code, orderId);
+        return;
+      } catch (error) {
+        console.error(`Falha SMTP ao entregar a licença do pedido ${orderId}: ${error.message}`);
+      }
+    }
+    if (!premiumDeliveryUrl) return;
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (premiumDeliverySecret) headers.Authorization = `Bearer ${premiumDeliverySecret}`;
+      const activationUrl = premiumPublicBaseUrl ? `${premiumPublicBaseUrl}/premium.html` : "";
       await fetchImpl(premiumDeliveryUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, license: code, orderId }),
+        headers,
+        body: JSON.stringify({
+          email,
+          license: code,
+          orderId,
+          subject: "Sua licença Prisma OS Premium",
+          message: `Pagamento aprovado! Sua licença individual Prisma OS Premium é ${code}. Cole ela na página Premium do site para ativar e baixar o Prisma OS Premium.${activationUrl ? ` Ativar agora: ${activationUrl}` : ""}`
+        }),
         signal: AbortSignal.timeout(15_000)
       });
     } catch (error) {
       console.error(`Falha ao entregar a licença do pedido ${orderId}: ${error.message}`);
     }
+  }
+
+  function findPurchaseByEmail(normalizedEmail) {
+    const purchases = database.prepare(`
+      SELECT * FROM premium_purchases
+      WHERE lower(email) = ?
+      ORDER BY updated_at DESC
+    `).all(normalizedEmail);
+    const licenses = database.prepare(`
+      SELECT l.*, p.status AS purchase_status
+      FROM premium_licenses l
+      LEFT JOIN premium_purchases p ON p.order_id = l.purchase_order_id
+      WHERE lower(l.email) = ?
+      ORDER BY l.created_at DESC
+    `).all(normalizedEmail);
+    const approvedStatuses = ["approved", "paid", "active"];
+    const activePurchase = purchases.find((purchase) => approvedStatuses.includes(purchase.status)) || null;
+    const activeLicense = licenses.find((license) =>
+      license.status === "active" &&
+      (!license.purchase_order_id || approvedStatuses.includes(license.purchase_status))
+    ) || null;
+    const pendingPurchase = purchases.find((purchase) => ["waiting_payment", "late"].includes(purchase.status)) || null;
+    return { purchases, licenses, activePurchase, activeLicense, pendingPurchase };
   }
 
   function revokeLicensesForOrder(orderId, subscriptionId = "") {
@@ -628,6 +765,65 @@ export function createAstraApi({
       return true;
     }
 
+    if (method === "POST" && pathname === "/v1/admin/login") {
+      if (!premiumAdminToken) { jsonResponse(response, 503, { error: "Área administrativa não configurada no servidor." }); return true; }
+      if (!allowPremiumAttempt(getClientKey(request))) { jsonResponse(response, 429, { error: "Muitas tentativas. Aguarde e tente novamente." }); return true; }
+      if (!String(request.headers["content-type"] || "").includes("application/json")) { jsonResponse(response, 415, { error: "Envie os dados como application/json." }); return true; }
+      const body = await readJson(request);
+      const provided = String(body.token || "");
+      const providedHash = Buffer.from(hashToken(provided));
+      const expectedHash = Buffer.from(hashToken(premiumAdminToken));
+      if (!provided || providedHash.length !== expectedHash.length || !timingSafeEqual(providedHash, expectedHash)) {
+        jsonResponse(response, 401, { error: "Token administrativo inválido." });
+        return true;
+      }
+      const token = randomBytes(32).toString("base64url");
+      const expiresAt = Date.now() + 8 * 60 * 60 * 1000;
+      database.prepare("INSERT INTO premium_admin_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)")
+        .run(hashToken(token), Date.now(), expiresAt);
+      jsonResponse(response, 200, { admin: true, token, expiresAt });
+      return true;
+    }
+
+    if ((method === "GET" || method === "HEAD") && pathname === "/v1/admin/premium-download") {
+      if (!premiumAdminToken) { premiumJsonError(response, 503, "PREMIUM_DOWNLOAD_NOT_CONFIGURED", "Área administrativa não configurada no servidor."); return true; }
+      const authorization = request.headers.authorization;
+      const bearer = typeof authorization === "string" && authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+      let allowed = false;
+      if (/^[\w-]{40,100}$/.test(bearer)) {
+        const session = database.prepare("SELECT expires_at FROM premium_admin_sessions WHERE token_hash = ?").get(hashToken(bearer));
+        allowed = Boolean(session && session.expires_at > Date.now());
+      }
+      if (!allowed) {
+        const provided = String(request.headers["x-admin-token"] || "");
+        allowed = Boolean(provided) && timingSafeEqual(Buffer.from(hashToken(provided)), Buffer.from(hashToken(premiumAdminToken)));
+      }
+      if (!allowed) { premiumJsonError(response, 401, "ADMIN_REQUIRED", "Acesso administrativo necessário."); return true; }
+      let stat = null;
+      try { stat = premiumDownloadPath ? fs.statSync(premiumDownloadPath) : null; } catch {}
+      if (!stat?.isFile()) {
+        premiumJsonError(response, 503, "PREMIUM_DOWNLOAD_NOT_CONFIGURED", "Download Premium não configurado no servidor.");
+        return true;
+      }
+      const fileName = path.basename(premiumDownloadPath).replace(/[^\w.\- ]/g, "_") || "PRISMA-Premium-Setup.exe";
+      response.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Length": stat.size,
+        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      });
+      if (method === "HEAD") { response.end(); return true; }
+      const stream = fs.createReadStream(premiumDownloadPath);
+      stream.on("error", (error) => {
+        console.error(`Erro no download admin: ${error.message}`);
+        if (!response.headersSent) premiumJsonError(response, 500, "DOWNLOAD_ERROR", "Não foi possível entregar o download admin.");
+        else response.destroy(error);
+      });
+      stream.pipe(response);
+      return true;
+    }
+
     if (method === "POST" && pathname === "/v1/admin/licenses") {
       if (!premiumAdminToken) { jsonResponse(response, 503, { error: "Área administrativa não configurada no servidor." }); return true; }
       const provided = String(request.headers["x-admin-token"] || "");
@@ -645,6 +841,54 @@ export function createAstraApi({
         license: minted.created ? minted.code : null,
         codeLast4: minted.license.code_last4,
         existing: !minted.created
+      });
+      return true;
+    }
+
+    if (method === "POST" && pathname === "/v1/premium/check-email") {
+      if (!allowPremiumAttempt(getClientKey(request))) { premiumJsonError(response, 429, "RATE_LIMITED", "Muitas tentativas. Aguarde e tente novamente."); return true; }
+      if (!String(request.headers["content-type"] || "").includes("application/json")) { jsonResponse(response, 415, { error: "Envie os dados como application/json." }); return true; }
+      const body = await readJson(request);
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!validEmail(email)) { premiumJsonError(response, 400, "INVALID_EMAIL", "Informe um e-mail válido."); return true; }
+      const found = findPurchaseByEmail(email);
+      if (found.activeLicense) {
+        jsonResponse(response, 200, {
+          premium: true,
+          registered: true,
+          hasActiveLicense: true,
+          codeLast4: found.activeLicense.code_last4,
+          status: "approved",
+          action: "activate"
+        });
+        return true;
+      }
+      if (found.pendingPurchase) {
+        jsonResponse(response, 200, {
+          premium: false,
+          registered: true,
+          hasActiveLicense: false,
+          status: "waiting_payment",
+          action: "wait_payment"
+        });
+        return true;
+      }
+      if (found.licenses.some((license) => ["revoked", "blocked"].includes(license.status)) || found.purchases.some((purchase) => ["refunded", "chargedback", "canceled"].includes(purchase.status))) {
+        jsonResponse(response, 200, {
+          premium: false,
+          registered: true,
+          hasActiveLicense: false,
+          status: "revoked",
+          action: "buy"
+        });
+        return true;
+      }
+      jsonResponse(response, 200, {
+        premium: false,
+        registered: false,
+        hasActiveLicense: false,
+        status: "not_found",
+        action: "buy"
       });
       return true;
     }

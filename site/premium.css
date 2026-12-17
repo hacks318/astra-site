@@ -12,6 +12,10 @@
 .premium-status.success { color: #8ce4b5; }
 .premium-help { margin: 12px 0 0; color: #9695a9; font-size: 12px; line-height: 1.6; }
 .premium-steps { margin: 0 0 18px; padding-left: 20px; color: #c6c3d9; font-size: 14px; line-height: 1.8; }
+.premium-feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 14px; }
+.premium-feature-grid article { padding: 13px; border: 1px solid rgba(255,255,255,.09); border-radius: 11px; background: rgba(255,255,255,.035); }
+.premium-feature-grid strong { display: block; margin-bottom: 5px; font-size: 13px; }
+.premium-feature-grid span { display: block; color: #a8aec6; font-size: 12px; line-height: 1.55; }
 .premium-success { border-color: rgba(140,228,181,.35); }
 .premium-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 .premium-ghost-button { min-height: 42px; padding: 0 16px; border: 1px solid rgba(255,255,255,.16); border-radius: 9px; background: rgba(255,255,255,.05); color: #d8d5ee; font-size: 12px; font-weight: 700; cursor: pointer; }

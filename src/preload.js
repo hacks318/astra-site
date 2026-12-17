@@ -11,6 +11,53 @@ contextBridge.exposeInMainWorld("prisma", {
   getPremiumStatus: () => ipcRenderer.invoke("premium:status"),
   activatePremium: (input) => ipcRenderer.invoke("premium:activate", input),
   deactivatePremium: () => ipcRenderer.invoke("premium:deactivate"),
+  onPremiumChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("premium:changed", listener);
+    return () => ipcRenderer.removeListener("premium:changed", listener);
+  },
+  getCenter: () => ipcRenderer.invoke("premium:center"),
+  centerAction: (input) => ipcRenderer.invoke("premium:center:action", input),
+  getManager: () => ipcRenderer.invoke("premium:manager"),
+  listNotifications: () => ipcRenderer.invoke("premium:notifications:list"),
+  addNotification: (input) => ipcRenderer.invoke("premium:notifications:add", input),
+  updateNotification: (input) => ipcRenderer.invoke("premium:notifications:update", input),
+  onNotificationChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("premium:notifications:changed", listener);
+    return () => ipcRenderer.removeListener("premium:notifications:changed", listener);
+  },
+  listPremiumFiles: (directory) => ipcRenderer.invoke("premium:explorer:list", { path: directory }),
+  getExplorerHome: () => ipcRenderer.invoke("premium:explorer:home"),
+  listWorkspaces: () => ipcRenderer.invoke("premium:workspaces:list"),
+  createWorkspace: (input) => ipcRenderer.invoke("premium:workspaces:create", input),
+  selectWorkspace: (id) => ipcRenderer.invoke("premium:workspaces:select", { id }),
+  deleteWorkspace: (id) => ipcRenderer.invoke("premium:workspaces:delete", { id }),
+  onWorkspaceChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("premium:workspace:changed", listener);
+    return () => ipcRenderer.removeListener("premium:workspace:changed", listener);
+  },
+  captureScreenshot: (input) => ipcRenderer.invoke("premium:capture:screenshot", input),
+  startScreenRecording: () => ipcRenderer.invoke("premium:capture:start"),
+  stopScreenRecording: () => ipcRenderer.invoke("premium:capture:stop"),
+  onCaptureState: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("premium:capture:state", listener);
+    return () => ipcRenderer.removeListener("premium:capture:state", listener);
+  },
+  listClipboard: () => ipcRenderer.invoke("premium:clipboard:list"),
+  restoreClipboard: (id) => ipcRenderer.invoke("premium:clipboard:restore", { id }),
+  clearClipboard: () => ipcRenderer.invoke("premium:clipboard:clear"),
+  onClipboardChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("premium:clipboard:changed", listener);
+    return () => ipcRenderer.removeListener("premium:clipboard:changed", listener);
+  },
+  getGameMode: () => ipcRenderer.invoke("premium:gamemode:status"),
+  toggleGameMode: (enabled) => ipcRenderer.invoke("premium:gamemode:toggle", { enabled }),
+  scanSecurity: (directory) => ipcRenderer.invoke("premium:security:scan", { path: directory }),
+  getWidgets: () => ipcRenderer.invoke("premium:widgets"),
   listAccountChats: () => ipcRenderer.invoke("account:list"),
   loadAccountChat: (chatId) => ipcRenderer.invoke("account:load-chat", chatId),
   saveAccountChat: (chat) => ipcRenderer.invoke("account:save-chat", chat),
