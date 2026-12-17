@@ -11,6 +11,7 @@ $prismaData = Join-Path $env:LOCALAPPDATA "PRISMA"
 $domainFile = Join-Path $prismaData "api-domain.txt"
 $tokenFile = Join-Path $prismaData "kiwify-webhook-token.txt"
 $adminFile = Join-Path $prismaData "prisma-admin-token.txt"
+$commandFile = Join-Path $prismaData "admin-download-command.txt"
 $databaseFile = Join-Path $prismaData "api-data\prisma.sqlite"
 
 function Test-TcpPort($port) {
@@ -49,6 +50,11 @@ if (-not (Test-Path $tokenFile) -or (Get-Content $tokenFile -Raw).Trim().Length 
 if (-not (Test-Path $adminFile) -or (Get-Content $adminFile -Raw).Trim().Length -lt 32) {
     Set-Content -Path $adminFile -Value (New-Token) -NoNewline
     Write-Host "Token admin gerado em $adminFile."
+}
+if (-not (Test-Path $commandFile) -or (Get-Content $commandFile -Raw).Trim().Length -lt 8) {
+    $adminCommand = "liberar download premium " + (New-Token).Substring(0, 6).ToUpper()
+    Set-Content -Path $commandFile -Value $adminCommand -NoNewline
+    Write-Host "Comando de download gerado em $commandFile (cole exatamente esse comando no site admin para liberar o download)."
 }
 
 foreach ($port in @(8080, 8091)) {
@@ -94,6 +100,7 @@ $env:ASTRA_SITE_DIR = Join-Path $PSScriptRoot "site"
 $env:ASTRA_DATABASE_PATH = $databaseFile
 $env:KIWIFY_WEBHOOK_TOKEN = (Get-Content $tokenFile -Raw).Trim()
 $env:PRISMA_ADMIN_TOKEN = (Get-Content $adminFile -Raw).Trim()
+$env:PRISMA_ADMIN_DOWNLOAD_COMMAND = (Get-Content $commandFile -Raw).Trim()
 $premiumFile = Join-Path $prismaData "premium\PRISMA-Premium-Setup.exe"
 if (-not (Test-Path $premiumFile)) {
     $premiumFile = (Get-ChildItem (Join-Path $PSScriptRoot "site\downloads") -Filter "PRISMA-Setup-*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName

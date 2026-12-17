@@ -17,6 +17,9 @@
   const loginStatus = document.getElementById("admin-login-status");
   const panel = document.getElementById("admin-panel");
   const sessionInfo = document.getElementById("admin-session-info");
+  const commandForm = document.getElementById("admin-command-form");
+  const commandInput = document.getElementById("admin-command-input");
+  const commandButton = document.getElementById("admin-command-button");
   const downloadButton = document.getElementById("admin-download");
   const downloadStatus = document.getElementById("admin-download-status");
   const logoutButton = document.getElementById("admin-logout");
@@ -29,7 +32,21 @@
 
   const SESSION_KEY = "prismaAdminToken";
   const RAW_KEY = "prismaAdminRawToken";
+  const GRANT_KEY = "prismaAdminDownloadGrant";
+  let downloadGrant = { token: "", expiresAt: 0 };
 
+  function setDownloadStatus(message, kind = "") {
+    downloadStatus.textContent = message || "";
+    downloadStatus.className = `premium-status${kind ? ` ${kind}` : ""}`;
+  }
+  function syncDownloadButton() {
+    const valid = Boolean(downloadGrant.token && downloadGrant.expiresAt > Date.now());
+    downloadButton.disabled = !valid;
+    if (!valid && downloadGrant.token) {
+      downloadGrant = { token: "", expiresAt: 0 };
+      try { sessionStorage.removeItem(GRANT_KEY); } catch {}
+    }
+  }
   function sessionToken() {
     try { return sessionStorage.getItem(SESSION_KEY) || ""; } catch { return ""; }
   }
@@ -43,7 +60,8 @@
     } catch {}
   }
   function clearSession() {
-    try { sessionStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(RAW_KEY); } catch {}
+    try { sessionStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(RAW_KEY); sessionStorage.removeItem(GRANT_KEY); } catch {}
+    downloadGrant = { token: "", expiresAt: 0 };
   }
   function setStatus(message, kind = "") {
     loginStatus.textContent = message || "";
@@ -53,9 +71,10 @@
     panel.hidden = false;
     licenseForm.hidden = false;
     loginForm.hidden = true;
+    syncDownloadButton();
     sessionInfo.textContent = expiresAt
-      ? `Sessão ativa até ${new Date(expiresAt).toLocaleString("pt-BR")}. O download usa esta sessão admin.`
-      : "Sessão administrativa ativa.";
+      ? `Sessão ativa até ${new Date(expiresAt).toLocaleString("pt-BR")}. Informe o comando para liberar o download.`
+      : "Sessão administrativa ativa. Informe o comando para liberar o download.";
   }
   function hidePanel() {
     panel.hidden = true;
@@ -92,15 +111,49 @@
     }
   });
 
+  if (commandForm && commandInput) {
+    commandForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const command = commandInput.value.trim();
+      if (!command) { setDownloadStatus("Cole o comando para liberar o download.", "error"); commandInput.focus(); return; }
+      commandButton.disabled = true;
+      setDownloadStatus("Validando o comando no servidor...");
+      try {
+        const response = await fetch(`${apiBase}/admin/premium-download-command`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.granted || !payload.token) {
+          setDownloadStatus(payload.error || "Comando incorreto. O download continua bloqueado.", "error");
+          return;
+        }
+        downloadGrant = { token: payload.token, expiresAt: Number(payload.expiresAt) || 0 };
+        try { sessionStorage.setItem(GRANT_KEY, JSON.stringify(downloadGrant)); } catch {}
+        commandInput.value = "";
+        syncDownloadButton();
+        setDownloadStatus(`Download liberado por ${payload.ttlSeconds || 300}s (uso único). Clique em baixar agora.`, "success");
+      } catch (error) {
+        setDownloadStatus(`Não foi possível validar o comando: ${error.message}`, "error");
+      } finally {
+        commandButton.disabled = false;
+      }
+    });
+  }
+
   downloadButton.addEventListener("click", async () => {
+    syncDownloadButton();
+    if (downloadButton.disabled) {
+      setDownloadStatus("Informe um comando válido primeiro para liberar o download.", "error");
+      commandInput?.focus();
+      return;
+    }
     downloadStatus.textContent = "Preparando o download Premium (grátis para admins)...";
     downloadStatus.className = "premium-status";
     downloadButton.disabled = true;
     try {
-      const token = sessionToken() || rawToken();
-      const response = await fetch(`${apiBase}/admin/premium-download`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await fetch(`${apiBase}/admin/premium-download?grant=${encodeURIComponent(downloadGrant.token)}`);
       if (!response.ok) {
         let payload = {};
         try { payload = await response.json(); } catch {}
@@ -132,6 +185,9 @@
 
   logoutButton.addEventListener("click", () => {
     clearSession();
+    downloadGrant = { token: "", expiresAt: 0 };
+    try { sessionStorage.removeItem(GRANT_KEY); } catch {}
+    syncDownloadButton();
     hidePanel();
     setStatus("Sessão administrativa encerrada neste navegador.");
   });

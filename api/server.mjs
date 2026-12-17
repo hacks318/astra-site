@@ -218,12 +218,33 @@ function createAccountStore(databasePath) {
       created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS premium_admin_download_grants (
+      id TEXT PRIMARY KEY,
+      command_hash TEXT NOT NULL UNIQUE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used_at INTEGER,
+      used_ip TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS premium_admin_grants_expires
+      ON premium_admin_download_grants(expires_at);
   `);
   return database;
 }
 
 function hashToken(token) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+const ADMIN_DOWNLOAD_COMMAND_TTL_MS = 5 * 60_000;
+
+function normalizeAdminCommand(value) {
+  return String(value || "").trim().replace(/\s+/g, " ");
+}
+
+function randomCommandCode() {
+  return randomBytes(3).toString("hex").toUpperCase();
 }
 
 const LICENSE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -399,12 +420,14 @@ export function createAstraApi({
   smtpUser = process.env.SMTP_USER || "",
   smtpPass = process.env.SMTP_PASS || "",
   smtpFrom = process.env.SMTP_FROM || process.env.SMTP_USER || "",
+  adminDownloadCommand = process.env.PRISMA_ADMIN_DOWNLOAD_COMMAND || "",
   licensePepper = process.env.PRISMA_LICENSE_PEPPER || "",
   premiumMaxActivations = Number.parseInt(process.env.PRISMA_PREMIUM_MAX_ACTIVATIONS || "1", 10) || 1
 } = {}) {
   const allowRequest = createRateLimiter({ limit: rateLimit });
   const allowAccountRequest = createRateLimiter({ limit: 6, windowMs: 15 * 60_000 });
   const allowPremiumAttempt = createRateLimiter({ limit: 10, windowMs: 15 * 60_000 });
+  const allowAdminAttempt = createRateLimiter({ limit: 30, windowMs: 15 * 60_000 });
   const database = createAccountStore(databasePath);
   const resolvedSiteDirectory = siteDirectory ? fs.realpathSync(siteDirectory) : "";
   let activeRequests = 0;
@@ -767,7 +790,7 @@ export function createAstraApi({
 
     if (method === "POST" && pathname === "/v1/admin/login") {
       if (!premiumAdminToken) { jsonResponse(response, 503, { error: "Área administrativa não configurada no servidor." }); return true; }
-      if (!allowPremiumAttempt(getClientKey(request))) { jsonResponse(response, 429, { error: "Muitas tentativas. Aguarde e tente novamente." }); return true; }
+      if (!allowAdminAttempt(getClientKey(request))) { jsonResponse(response, 429, { error: "Muitas tentativas. Aguarde e tente novamente." }); return true; }
       if (!String(request.headers["content-type"] || "").includes("application/json")) { jsonResponse(response, 415, { error: "Envie os dados como application/json." }); return true; }
       const body = await readJson(request);
       const provided = String(body.token || "");
@@ -785,6 +808,33 @@ export function createAstraApi({
       return true;
     }
 
+    if (method === "POST" && pathname === "/v1/admin/premium-download-command") {
+      if (!premiumAdminToken || !adminDownloadCommand) {
+        jsonResponse(response, 503, { error: "Comando de download admin não configurado no servidor." });
+        return true;
+      }
+      if (!allowAdminAttempt(getClientKey(request))) { jsonResponse(response, 429, { error: "Muitas tentativas. Aguarde e tente novamente." }); return true; }
+      if (!String(request.headers["content-type"] || "").includes("application/json")) { jsonResponse(response, 415, { error: "Envie os dados como application/json." }); return true; }
+      const body = await readJson(request);
+      const providedCommand = normalizeAdminCommand(body.command);
+      const providedHash = Buffer.from(hashToken(providedCommand));
+      const expectedHash = Buffer.from(hashToken(normalizeAdminCommand(adminDownloadCommand)));
+      if (!providedCommand || providedHash.length !== expectedHash.length || !timingSafeEqual(providedHash, expectedHash)) {
+        jsonResponse(response, 401, { error: "Comando incorreto. O download continua bloqueado." });
+        return true;
+      }
+      const now = Date.now();
+      try { database.prepare("DELETE FROM premium_admin_download_grants WHERE expires_at <= ? OR used_at IS NOT NULL").run(now); } catch {}
+      const downloadToken = randomBytes(32).toString("base64url");
+      const expiresAt = now + ADMIN_DOWNLOAD_COMMAND_TTL_MS;
+      database.prepare(`
+        INSERT INTO premium_admin_download_grants (id, command_hash, token_hash, created_at, expires_at)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(randomUUID(), hashToken(providedCommand), hashToken(downloadToken), now, expiresAt);
+      jsonResponse(response, 200, { granted: true, token: downloadToken, expiresAt, ttlSeconds: Math.round(ADMIN_DOWNLOAD_COMMAND_TTL_MS / 1000) });
+      return true;
+    }
+
     if ((method === "GET" || method === "HEAD") && pathname === "/v1/admin/premium-download") {
       if (!premiumAdminToken) { premiumJsonError(response, 503, "PREMIUM_DOWNLOAD_NOT_CONFIGURED", "Área administrativa não configurada no servidor."); return true; }
       const authorization = request.headers.authorization;
@@ -798,7 +848,33 @@ export function createAstraApi({
         const provided = String(request.headers["x-admin-token"] || "");
         allowed = Boolean(provided) && timingSafeEqual(Buffer.from(hashToken(provided)), Buffer.from(hashToken(premiumAdminToken)));
       }
-      if (!allowed) { premiumJsonError(response, 401, "ADMIN_REQUIRED", "Acesso administrativo necessário."); return true; }
+      let commandGrant = null;
+      if (!allowed) {
+        const grantToken = (bearer && /^[\w-]{40,100}$/.test(bearer) ? bearer : "") || new URL(url, "http://localhost").searchParams.get("grant") || "";
+        if (/^[\w-]{40,100}$/.test(grantToken)) {
+          const grant = database.prepare("SELECT id, expires_at, used_at FROM premium_admin_download_grants WHERE token_hash = ?").get(hashToken(grantToken));
+          if (grant && !grant.used_at && grant.expires_at > Date.now()) {
+            if (method === "GET") {
+              const consumed = database.prepare(
+                "UPDATE premium_admin_download_grants SET used_at = ?, used_ip = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?"
+              ).run(Date.now(), String(getClientKey(request)).slice(0, 64), grant.id, Date.now());
+              if (!consumed.changes) {
+                premiumJsonError(response, 401, "ADMIN_COMMAND_USED", "Este comando já foi usado. Gere um novo comando no painel admin.");
+                return true;
+              }
+            }
+            commandGrant = grant;
+            allowed = true;
+          } else if (grant && grant.used_at) {
+            premiumJsonError(response, 401, "ADMIN_COMMAND_USED", "Este comando já foi usado. O download é de uso único: gere um novo comando no painel admin.");
+            return true;
+          } else if (grant) {
+            premiumJsonError(response, 401, "ADMIN_COMMAND_EXPIRED", "Este comando expirou. Gere um novo comando no painel admin.");
+            return true;
+          }
+        }
+      }
+      if (!allowed) { premiumJsonError(response, 401, "ADMIN_REQUIRED", "Acesso administrativo necessário. Informe um comando válido."); return true; }
       let stat = null;
       try { stat = premiumDownloadPath ? fs.statSync(premiumDownloadPath) : null; } catch {}
       if (!stat?.isFile()) {

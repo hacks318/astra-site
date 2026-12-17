@@ -312,6 +312,7 @@ test("premium licenses flow: webhook mints, activation gates the download, refun
     ollamaUrl: "http://ollama.test",
     kiwifyWebhookToken: "kiwify-token-de-teste",
     premiumAdminToken: "admin-test-token",
+    adminDownloadCommand: "liberar download premium agora",
     premiumDownloadPath: premiumFile,
     premiumDeliveryUrl: "https://delivery.example.test/license",
     fetchImpl: async (url, options) => {
@@ -460,6 +461,29 @@ test("premium licenses flow: webhook mints, activation gates the download, refun
     });
     assert.equal(adminHead.status, 200);
     assert.equal(adminHead.headers.get("content-length"), String("FAKE-PREMIUM-INSTALLER".length));
+
+    // Comando de download: errado bloqueia; certo libera ticket de uso único.
+    const badCommand = await fetch(`${api}/v1/admin/premium-download-command`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command: "liberar download errado" })
+    });
+    assert.equal(badCommand.status, 401);
+    const goodCommand = await fetch(`${api}/v1/admin/premium-download-command`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ command: "liberar download premium agora" })
+    });
+    assert.equal(goodCommand.status, 200);
+    const grantBody = await goodCommand.json();
+    assert.equal(grantBody.granted, true);
+    assert.ok(grantBody.token);
+    const grantHead = await fetch(`${api}/v1/admin/premium-download?grant=${encodeURIComponent(grantBody.token)}`, { method: "HEAD" });
+    assert.equal(grantHead.status, 200);
+    const grantGet = await fetch(`${api}/v1/admin/premium-download?grant=${encodeURIComponent(grantBody.token)}`);
+    assert.equal(grantGet.status, 200);
+    assert.equal(await grantGet.text(), "FAKE-PREMIUM-INSTALLER");
+    const grantReuse = await fetch(`${api}/v1/admin/premium-download?grant=${encodeURIComponent(grantBody.token)}`);
+    assert.equal(grantReuse.status, 401);
+    assert.equal((await grantReuse.json()).code, "ADMIN_COMMAND_USED");
 
     // Admin pode emitir licença manual (suporte) só com o token administrativo.
     const noAdmin = await fetch(`${api}/v1/admin/licenses`, {
