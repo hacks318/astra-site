@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Instalar o Prisma OS Premium." />
+    <meta name="theme-color" content="#080b18" />
+    <title>Instalar Premium — PRISMA OS</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./instalar.css" />
+  </head>
+  <body>
+    <div class="tech-bg" aria-hidden="true">
+      <canvas id="tech-bg-canvas"></canvas>
+      <span class="tech-orb tech-orb-violet"></span>
+      <span class="tech-orb tech-orb-cyan"></span>
+      <span class="tech-orb tech-orb-magenta"></span>
+    </div>
+    <header class="topbar">
+      <a class="brand" href="./index.html" aria-label="Voltar ao site PRISMA"><span class="brand-mark">P</span><span>PRISMA</span></a>
+      <nav aria-label="Navegação principal">
+        <a href="./index.html">Início</a>
+        <a href="./premium.html">Premium</a>
+      </nav>
+    </header>
+    <main class="install-main">
+      <p class="eyebrow"><span class="live-dot"></span>PRISMA OS PREMIUM</p>
+      <h1>Instalar Premium</h1>
+      <p class="install-description">Um clique e o instalador Premium começa a baixar.</p>
+      <div class="install-card">
+        <a id="install-premium-link" class="buy-premium-button install-button" href="./downloads/PRISMA-Setup-1.0.33.exe" download="PRISMA-Premium-Setup.exe">INSTALAR PREMIUM</a>
+        <p class="install-status" role="status" aria-live="polite">Sem token. Sem comando. Sem formulário.</p>
+      </div>
+      <p class="install-help">O botão baixa o instalador Premium direto. Depois de instalar, ative sua licença em Configurações → Prisma OS Premium (ou na página Premium).</p>
+      <p class="install-alt">Ainda não é Premium? <button class="buy-premium-button buy-premium-inline" type="button" data-buy-premium>COMPRAR PREMIUM</button></p>
+    </main>
+    <footer class="footer"><a class="brand footer-brand" href="./index.html"><span class="brand-mark">P</span><span>PRISMA</span></a><p>Um novo ecossistema para tecnologia.</p><span>© <span id="year"></span> PRISMA</span></footer>
+    <script src="./runtime-config.js"></script>
+    <script src="./site.js" defer></script>
+  </body>
+</html>
