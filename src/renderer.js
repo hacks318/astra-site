@@ -60,7 +60,7 @@ async function refreshPremiumState(force = false) {
 
 function premiumRequiredMessage(feature) {
   const label = appDefinitions[feature]?.title || "Este recurso";
-  return `${label} é Premium. Ative uma licença válida em Configurações para usar.`;
+  return `Para usar o ${label}, você precisa pagar o Prisma OS Premium (R$ 49,90/mês). Sem assinatura ativa, o PRISMA bloqueia o app automaticamente. Já pagou? Ative sua licença em Configurações.`;
 }
 
 async function ensurePremiumAccess(appId) {
@@ -74,12 +74,16 @@ function renderPremiumLocked(root, appId) {
   const definition = appDefinitions[appId] || { title: "Recurso Premium" };
   root.innerHTML = `
     <div class="app-main premium-locked">
-      <p class="start-label">PRISMA OS PREMIUM</p>
-      <h2>${escapeHtml(definition.title)}</h2>
-      <p>Este recurso é exclusivo do Prisma OS Premium. Com uma licença ativa, ele é liberado no servidor e fica disponível neste computador.</p>
-      <div class="permission-actions">
-        <button class="primary-button" type="button" data-open-premium-settings>Ativar Premium</button>
-        <button class="secondary-button" type="button" data-open-kiwify>Abrir checkout da Kiwify</button>
+      <p class="start-label">PRISMA OS PREMIUM · EXCLUSIVO PARA ASSINANTES</p>
+      <h2>Para usar o ${escapeHtml(definition.title)}, você precisa pagar o Prisma OS Premium.</h2>
+      <div class="premium-paywall">
+        <strong>🔒 Recurso bloqueado sem assinatura ativa</strong>
+        <p class="premium-price">Prisma OS Premium — R$ 49,90/mês</p>
+        <small>O PRISMA reconhece automaticamente: sem licença válida, este app não abre. Comprou? A licença chega no seu e-mail — cole em Configurações → Prisma OS Premium para liberar na hora.</small>
+      </div>
+      <div class="permission-actions" style="margin-top:14px">
+        <button class="primary-button" type="button" data-open-kiwify>COMPRAR PREMIUM — R$ 49,90/mês</button>
+        <button class="secondary-button" type="button" data-open-premium-settings>Já paguei — ativar com minha licença</button>
       </div>
       <p class="premium-locked-note" role="status" aria-live="polite"></p>
     </div>`;
@@ -1931,5 +1935,109 @@ refreshPremiumState(true).then((state) => {
   }
 });
 setInterval(() => { if (premiumState.premium) refreshDesktopWidgets(); }, 60_000);
+
+// ---------- Tela de login (primeira entrada, estilo PC normal) ----------
+const ACCOUNT_API_DEFAULT = "https://prisma-os-api.serveousercontent.com/v1";
+const loginState = { mode: "login", busy: false };
+
+function setLoginStatus(message, kind = "") {
+  const el = $("#login-status");
+  if (!el) return;
+  el.textContent = message || "";
+  el.className = `login-status${kind ? ` ${kind}` : ""}`;
+}
+
+function syncLoginMode() {
+  const isRegister = loginState.mode === "register";
+  const title = $("#login-title");
+  const intro = $("#login-intro");
+  const submit = $("#login-submit");
+  const toggle = $("#login-toggle-mode");
+  if (title) title.textContent = isRegister ? "Criar sua conta" : "Bem-vindo de volta";
+  if (intro) intro.textContent = isRegister
+    ? "Primeira vez no PRISMA? Crie sua conta grátis — ela fica salva neste computador e sincroniza suas conversas."
+    : "Entre com sua conta PRISMA para continuar. Sua sessão fica salva neste computador.";
+  if (submit) submit.textContent = isRegister ? "Criar conta e entrar" : "Entrar";
+  if (toggle) toggle.textContent = isRegister ? "Já tenho conta — entrar" : "Primeira vez? Criar conta grátis";
+}
+
+function showLoginScreen() {
+  const screen = $("#login-screen");
+  if (!screen) return;
+  screen.hidden = false;
+  const apiInput = $("#login-api");
+  if (apiInput && !apiInput.value) apiInput.value = ACCOUNT_API_DEFAULT;
+  syncLoginMode();
+  setTimeout(() => $("#login-email")?.focus(), 60);
+}
+
+function hideLoginScreen() {
+  const screen = $("#login-screen");
+  if (screen) screen.hidden = true;
+}
+
+async function bootLoginGate() {
+  try {
+    const account = await prisma.getAccount();
+    if (account?.email) {
+      hideLoginScreen();
+      return;
+    }
+    showLoginScreen();
+  } catch (error) {
+    // Sem conexão com a API, ainda mostramos a tela: o visitante pode seguir
+    // para a versão gratuita; contas salvas continuam funcionando offline.
+    showLoginScreen();
+    setLoginStatus(`Não foi possível verificar sua sessão agora (${error.message}). Você pode continuar como visitante.`, "error");
+  }
+}
+
+function wireLoginScreen() {
+  const form = $("#login-form");
+  const toggle = $("#login-toggle-mode");
+  const guest = $("#login-guest");
+  if (!form) return;
+  toggle?.addEventListener("click", () => {
+    loginState.mode = loginState.mode === "login" ? "register" : "login";
+    syncLoginMode();
+    setLoginStatus("");
+    $("#login-email")?.focus();
+  });
+  guest?.addEventListener("click", () => {
+    hideLoginScreen();
+    setLoginStatus("");
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (loginState.busy) return;
+    const apiBase = ($("#login-api")?.value || ACCOUNT_API_DEFAULT).trim() || ACCOUNT_API_DEFAULT;
+    const email = ($("#login-email")?.value || "").trim();
+    const password = $("#login-password")?.value || "";
+    if (!email) { setLoginStatus("Informe seu e-mail.", "error"); $("#login-email")?.focus(); return; }
+    if (password.length < 12) { setLoginStatus("A senha precisa ter pelo menos 12 caracteres.", "error"); $("#login-password")?.focus(); return; }
+    loginState.busy = true;
+    const submit = $("#login-submit");
+    if (submit) submit.disabled = true;
+    setLoginStatus(loginState.mode === "register" ? "Criando sua conta..." : "Entrando...");
+    try {
+      const result = await prisma.authenticateAccount({
+        apiBase,
+        email,
+        password,
+        registering: loginState.mode === "register"
+      });
+      setLoginStatus(`Bem-vindo, ${result.email}. Entrando...`, "success");
+      hideLoginScreen();
+    } catch (error) {
+      setLoginStatus(error.message, "error");
+    } finally {
+      loginState.busy = false;
+      if (submit) submit.disabled = false;
+    }
+  });
+}
+
+wireLoginScreen();
+bootLoginGate();
 
 loadExternalApps();

@@ -8,6 +8,24 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <section class="login-screen" id="login-screen" aria-label="Entrar no PRISMA OS" hidden>
+      <div class="login-card">
+        <div class="login-mark" aria-hidden="true">P</div>
+        <p class="login-eyebrow">PRISMA OS</p>
+        <h1 id="login-title">Bem-vindo</h1>
+        <p class="login-intro" id="login-intro">Entre com sua conta PRISMA para continuar. Na primeira vez, crie sua conta — ela fica salva neste computador.</p>
+        <form id="login-form" novalidate>
+          <label class="login-field"><span>Servidor da conta</span><input id="login-api" class="text-input" type="url" autocomplete="off" /></label>
+          <label class="login-field"><span>E-mail</span><input id="login-email" class="text-input" type="email" inputmode="email" autocomplete="username" placeholder="voce@exemplo.com" required /></label>
+          <label class="login-field"><span>Senha</span><input id="login-password" class="text-input" type="password" autocomplete="current-password" placeholder="Sua senha" required /></label>
+          <button id="login-submit" class="primary-button login-submit" type="submit">Entrar</button>
+          <button id="login-toggle-mode" class="secondary-button login-toggle" type="button">Primeira vez? Criar conta grátis</button>
+          <p id="login-status" class="login-status" role="status" aria-live="polite"></p>
+        </form>
+        <p class="login-help">A versão gratuita funciona sem pagar. Os recursos Premium (Center, Manager, Capture, Clipboard, Game Mode, Security, Widgets e outros) exigem assinatura ativa — com licença, eles são liberados pelo servidor.</p>
+        <button id="login-guest" class="login-guest" type="button">Continuar como visitante (versão gratuita)</button>
+      </div>
+    </section>
     <div class="desktop" id="desktop">
       <header class="desktop-bar">
         <button class="prisma-mark" id="start-button" type="button" aria-label="Abrir Menu PRISMA">P</button>

@@ -140,4 +140,25 @@ button { color: inherit; }
 .premium-workspace-form input[type=color] { width:52px; padding:2px; }
 .premium-active-card { border-color:rgba(245,197,66,.55); }
 .premium-clip-image { display:block; max-width:100%; max-height:220px; margin-top:8px; border:1px solid rgba(255,255,255,.12); border-radius:10px; object-fit:contain; }
+.login-screen { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:20px; background:radial-gradient(circle at 25% 20%, rgba(141,116,255,.28), transparent 34%), radial-gradient(circle at 80% 78%, rgba(88,214,255,.16), transparent 32%), linear-gradient(150deg,#0a1020,#070914 60%,#11162b); }
+.login-screen[hidden] { display:none; }
+.login-card { width:min(420px,100%); padding:28px; border:1px solid var(--line); border-radius:22px; background:rgba(13,17,32,.92); box-shadow:0 28px 80px rgba(0,0,0,.55); backdrop-filter:blur(22px); }
+.login-mark { width:52px; height:52px; display:grid; place-items:center; border-radius:16px; background:linear-gradient(145deg,#8d74ff,#4b56b7); font-size:24px; font-weight:900; box-shadow:0 12px 34px rgba(91,74,210,.4); }
+.login-eyebrow { margin:16px 0 4px; color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.16em; }
+.login-card h1 { margin:0; font-size:26px; }
+.login-intro { margin:8px 0 4px; color:var(--muted); font-size:12px; line-height:1.6; }
+.login-field { display:block; margin-top:12px; color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; }
+.login-field .text-input { width:100%; margin-top:5px; text-transform:none; letter-spacing:0; }
+.login-submit { width:100%; margin-top:16px; min-height:42px; }
+.login-toggle { width:100%; margin-top:8px; min-height:38px; }
+.login-status { min-height:20px; margin:10px 0 0; color:#f3d894; font-size:12px; line-height:1.5; }
+.login-status.error { color:#ff9d9d; }
+.login-status.success { color:#8ce4b5; }
+.login-help { margin:14px 0 0; color:var(--muted); font-size:11px; line-height:1.6; }
+.login-guest { display:block; margin:14px auto 0; border:0; background:transparent; color:#bca3f3; font-size:12px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.premium-locked { max-width:600px; }
+.premium-locked .premium-paywall { margin-top:14px; padding:14px; border:1px solid rgba(245,197,66,.4); border-radius:12px; background:rgba(245,197,66,.08); }
+.premium-locked .premium-paywall strong { color:#ffe9a3; }
+.premium-locked .premium-paywall small { color:#d8c690; }
+.premium-price { margin-top:8px; color:#ffd76a; font-size:13px; font-weight:800; }
 @media (max-width:900px) { .desktop-widgets { width:170px; top:60px; right:10px; } .desktop-widget strong { font-size:18px; } }

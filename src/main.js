@@ -779,8 +779,12 @@ function getPremiumSettings(settings = readSettings()) {
 
 async function premiumRequest(apiBase, route, options = {}) {
   let response;
+  // Aceita base com ou sem sufixo /v1 (o usuário pode colar a URL completa).
+  const base = String(apiBase || "").trim().replace(/\/+$/, "");
+  const routePath = String(route || "").startsWith("/v1/") ? String(route).slice(3) : String(route || "");
+  const fullBase = base.endsWith("/v1") ? base : `${base}/v1`;
   try {
-    response = await fetch(`${apiBase}${route}`, {
+    response = await fetch(`${fullBase}${routePath}`, {
       method: options.method || "GET",
       headers: {
         ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
