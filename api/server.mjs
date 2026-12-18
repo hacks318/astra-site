@@ -844,6 +844,10 @@ export function createAstraApi({
         const session = database.prepare("SELECT expires_at FROM premium_admin_sessions WHERE token_hash = ?").get(hashToken(bearer));
         allowed = Boolean(session && session.expires_at > Date.now());
       }
+      if (!allowed && bearer) {
+        // Aceita também o token administrativo bruto (mesmo valor do login).
+        allowed = timingSafeEqual(Buffer.from(hashToken(bearer)), Buffer.from(hashToken(premiumAdminToken)));
+      }
       if (!allowed) {
         const provided = String(request.headers["x-admin-token"] || "");
         allowed = Boolean(provided) && timingSafeEqual(Buffer.from(hashToken(provided)), Buffer.from(hashToken(premiumAdminToken)));
