@@ -5,6 +5,12 @@ let nextRequestId = 0;
 contextBridge.exposeInMainWorld("prisma", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
+  getOs: () => ipcRenderer.invoke("os:get"),
+  unlockOs: (input) => ipcRenderer.invoke("os:unlock", input),
+  lockOs: () => ipcRenderer.invoke("os:lock"),
+  saveOsSettings: (input) => ipcRenderer.invoke("os:settings", input),
+  relaunchOs: () => ipcRenderer.invoke("os:relaunch"),
+  quitOs: () => ipcRenderer.invoke("os:quit"),
   getAccount: () => ipcRenderer.invoke("account:get"),
   authenticateAccount: (credentials) => ipcRenderer.invoke("account:authenticate", credentials),
   logoutAccount: () => ipcRenderer.invoke("account:logout"),

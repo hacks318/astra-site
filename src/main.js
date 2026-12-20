@@ -25,6 +25,33 @@ let windowsAppManager;
 let windowsAppManagerError = "";
 let prismaVirtualMachine;
 let prismaVirtualMachineError = "";
+let osSessionUnlocked = false;
+let osSessionQuitRequested = false;
+
+const OS_SESSION_KEY = "osSession";
+const OS_LOCKED_KEY = "osLocked";
+
+function readOsSettings(settings = readSettings()) {
+  const osSettings = settings.os && typeof settings.os === "object" ? settings.os : {};
+  return {
+    wallpaper: typeof osSettings.wallpaper === "string" && osSettings.wallpaper.trim() ? osSettings.wallpaper.trim().slice(0, 500) : "",
+    theme: osSettings.theme === "light" ? "light" : "dark",
+    accent: typeof osSettings.accent === "string" && /^#[0-9a-f]{6}$/i.test(osSettings.accent.trim()) ? osSettings.accent.trim() : "#8d74ff",
+    motion: osSettings.motion === "off" ? "off" : "on"
+  };
+}
+
+function writeOsSettings(partial) {
+  const settings = readSettings();
+  const current = readOsSettings(settings);
+  settings.os = { ...current, ...partial };
+  settings.os.wallpaper = String(settings.os.wallpaper || "").slice(0, 500);
+  settings.os.theme = settings.os.theme === "light" ? "light" : "dark";
+  settings.os.motion = settings.os.motion === "off" ? "off" : "on";
+  settings.os.accent = /^#[0-9a-f]{6}$/i.test(settings.os.accent || "") ? settings.os.accent : current.accent;
+  writeSettings(settings);
+  return readOsSettings(settings);
+}
 
 ipcMain.handle("microphone:consent", (event) => {
   if (!isAuthorizedMainAppEvent(event, mainWindow?.webContents)) {
@@ -1609,6 +1636,85 @@ ipcMain.handle("premium:widgets", async (event) => {
 
 let activeScreenRecording = null;
 
+function unlockOsSession(email) {
+  osSessionUnlocked = true;
+  const settings = readSettings();
+  settings[OS_SESSION_KEY] = { email: email || "", unlockedAt: new Date().toISOString() };
+  delete settings[OS_LOCKED_KEY];
+  writeSettings(settings);
+}
+
+ipcMain.handle("os:get", (event) => {
+  requireMainAppEvent(event);
+  const settings = readSettings();
+  const account = (() => {
+    try { return getAccountSettings(settings); } catch { return null; }
+  })();
+  return {
+    unlocked: osSessionUnlocked,
+    locked: Boolean(settings[OS_LOCKED_KEY]),
+    hasAccount: Boolean(account),
+    email: account?.email || settings[OS_SESSION_KEY]?.email || "",
+    os: readOsSettings(settings)
+  };
+});
+
+ipcMain.handle("os:unlock", (event, input) => {
+  requireMainAppEvent(event);
+  const email = String(input?.email || "").trim().toLowerCase().slice(0, 254);
+  unlockOsSession(email);
+  return { unlocked: true, email };
+});
+
+ipcMain.handle("os:lock", (event) => {
+  requireMainAppEvent(event);
+  osSessionUnlocked = false;
+  const settings = readSettings();
+  const account = (() => { try { return getAccountSettings(settings); } catch { return null; } })();
+  settings[OS_LOCKED_KEY] = { lockedAt: new Date().toISOString(), email: account?.email || settings[OS_SESSION_KEY]?.email || "" };
+  writeSettings(settings);
+  return { locked: true };
+});
+
+ipcMain.handle("os:settings", (event, input) => {
+  requireMainAppEvent(event);
+  const partial = {};
+  if (input && typeof input.wallpaper === "string") {
+    const wallpaper = input.wallpaper.trim();
+    if (wallpaper && !wallpaper.startsWith("https://")) throw new Error("Papel de parede precisa ser URL HTTPS ou caminho local autorizado.");
+    if (wallpaper && wallpaper.startsWith("https://")) {
+      try {
+        const parsed = new URL(wallpaper);
+        if (![".png", ".jpg", ".jpeg", ".webp", ".gif"].some((ext) => parsed.pathname.toLowerCase().endsWith(ext))) {
+          throw new Error("O papel de parede precisa ser imagem (.png, .jpg, .webp ou .gif).");
+        }
+      } catch (error) {
+        if (error instanceof TypeError) throw new Error("URL de papel de parede inválida.");
+        throw error;
+      }
+    }
+    partial.wallpaper = wallpaper;
+  }
+  if (input?.theme === "light" || input?.theme === "dark") partial.theme = input.theme;
+  if (input?.motion === "off" || input?.motion === "on") partial.motion = input.motion;
+  if (typeof input?.accent === "string" && /^#[0-9a-f]{6}$/i.test(input.accent.trim())) partial.accent = input.accent.trim();
+  return writeOsSettings(partial);
+});
+
+ipcMain.handle("os:relaunch", (event) => {
+  requireMainAppEvent(event);
+  app.relaunch();
+  app.quit();
+  return { relaunched: true };
+});
+
+ipcMain.handle("os:quit", (event) => {
+  requireMainAppEvent(event);
+  osSessionQuitRequested = true;
+  app.quit();
+  return { quitting: true };
+});
+
 ipcMain.handle("account:get", (event) => {
   requireMainAppEvent(event);
   const account = getAccountSettings();
@@ -1649,6 +1755,7 @@ ipcMain.handle("account:authenticate", async (event, input) => {
     encryptedToken: safeStorage.encryptString(result.token).toString("base64")
   };
   writeSettings(settings);
+  unlockOsSession(result.user.email);
   return { email: result.user.email };
 });
 
@@ -1656,6 +1763,9 @@ ipcMain.handle("account:logout", (event) => {
   requireMainAppEvent(event);
   const settings = readSettings();
   delete settings.account;
+  delete settings[OS_SESSION_KEY];
+  settings[OS_LOCKED_KEY] = { lockedAt: new Date().toISOString(), email: "" };
+  osSessionUnlocked = false;
   writeSettings(settings);
   return true;
 });

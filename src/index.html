@@ -8,6 +8,15 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <section class="boot-screen" id="boot-screen" aria-label="Inicializando o PRISMA OS">
+      <div class="boot-card">
+        <div class="boot-mark" aria-hidden="true">P</div>
+        <p class="boot-eyebrow">PRISMA OS</p>
+        <h1>Iniciando o sistema</h1>
+        <div class="boot-progress" role="progressbar" aria-label="Carregando o sistema"><span id="boot-progress-bar"></span></div>
+        <p class="boot-status" id="boot-status" role="status">Carregando…</p>
+      </div>
+    </section>
     <section class="login-screen" id="login-screen" aria-label="Entrar no PRISMA OS" hidden>
       <div class="login-card">
         <div class="login-mark" aria-hidden="true">P</div>
@@ -31,6 +40,10 @@
         <button class="prisma-mark" id="start-button" type="button" aria-label="Abrir Menu PRISMA">P</button>
         <span class="desktop-name">PRISMA OS</span>
       <button class="premium-badge" id="premium-badge" type="button" hidden>PREMIUM</button>
+      <button class="user-chip" id="user-chip" type="button" aria-label="Conta do usuário">
+        <span class="user-avatar" id="user-avatar" aria-hidden="true">•</span>
+        <span class="user-chip-text"><strong id="user-name">Visitante</strong><small id="user-plan">Versão gratuita</small></span>
+      </button>
         <div class="desktop-status">
           <button class="status-icon" id="voice-button" type="button" aria-label="Ativar PRISMA VOICE">◉</button>
           <button class="status-icon" id="notifications-button" type="button" aria-label="Central de notificações">♢</button>
@@ -102,6 +115,19 @@
         <div class="taskbar-apps" id="taskbar-apps"></div>
         <button class="taskbar-tray" id="taskbar-tray" type="button"><span id="tray-status">PRISMA</span></button>
       </footer>
+
+      <div class="power-menu" id="power-menu" role="menu" aria-label="Energia e usuário" hidden>
+        <button type="button" data-power="lock">🔒 Bloquear tela</button>
+        <button type="button" data-power="restart">↻ Reiniciar o PRISMA</button>
+        <button type="button" data-power="quit">⏻ Desligar</button>
+      </div>
+      <div class="user-menu" id="user-menu" role="menu" aria-label="Menu do usuário" hidden>
+        <div class="user-menu-head"><strong id="user-menu-name">Visitante</strong><small id="user-menu-plan">Versão gratuita</small></div>
+        <button type="button" data-user-action="settings">⚙ Configurações</button>
+        <button type="button" data-user-action="premium">◆ Prisma OS Premium</button>
+        <button type="button" data-user-action="lock">🔒 Bloquear tela</button>
+        <button type="button" data-user-action="logout">↩ Sair da conta</button>
+      </div>
     </div>
     <script src="./renderer.js"></script>
   </body>

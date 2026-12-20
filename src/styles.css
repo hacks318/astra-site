@@ -140,6 +140,16 @@ button { color: inherit; }
 .premium-workspace-form input[type=color] { width:52px; padding:2px; }
 .premium-active-card { border-color:rgba(245,197,66,.55); }
 .premium-clip-image { display:block; max-width:100%; max-height:220px; margin-top:8px; border:1px solid rgba(255,255,255,.12); border-radius:10px; object-fit:contain; }
+.boot-screen { position:fixed; inset:0; z-index:110; display:grid; place-items:center; padding:20px; background:radial-gradient(circle at 50% 30%, rgba(141,116,255,.22), transparent 42%), linear-gradient(150deg,#070914,#0a1020 60%,#070914); }
+.boot-screen[hidden] { display:none; }
+.boot-card { width:min(360px,100%); padding:30px 28px; border:1px solid var(--line); border-radius:22px; background:rgba(13,17,32,.92); box-shadow:0 28px 80px rgba(0,0,0,.55); text-align:center; }
+.boot-mark { width:58px; height:58px; margin:0 auto; display:grid; place-items:center; border-radius:18px; background:linear-gradient(145deg,#8d74ff,#4b56b7); font-size:27px; font-weight:900; box-shadow:0 12px 34px rgba(91,74,210,.4); animation:boot-pulse 1.8s ease-in-out infinite; }
+@keyframes boot-pulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.05); } }
+.boot-eyebrow { margin:16px 0 4px; color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.18em; }
+.boot-card h1 { margin:0; font-size:22px; }
+.boot-progress { height:8px; margin:18px 0 10px; border-radius:999px; background:rgba(255,255,255,.08); overflow:hidden; }
+.boot-progress span { display:block; width:0; height:100%; border-radius:999px; background:linear-gradient(90deg,#8d74ff,#58d6ff); transition:width .35s ease; }
+.boot-status { margin:0; color:var(--muted); font-size:12px; }
 .login-screen { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:20px; background:radial-gradient(circle at 25% 20%, rgba(141,116,255,.28), transparent 34%), radial-gradient(circle at 80% 78%, rgba(88,214,255,.16), transparent 32%), linear-gradient(150deg,#0a1020,#070914 60%,#11162b); }
 .login-screen[hidden] { display:none; }
 .login-card { width:min(420px,100%); padding:28px; border:1px solid var(--line); border-radius:22px; background:rgba(13,17,32,.92); box-shadow:0 28px 80px rgba(0,0,0,.55); backdrop-filter:blur(22px); }
@@ -156,6 +166,21 @@ button { color: inherit; }
 .login-status.success { color:#8ce4b5; }
 .login-help { margin:14px 0 0; color:var(--muted); font-size:11px; line-height:1.6; }
 .login-guest { display:block; margin:14px auto 0; border:0; background:transparent; color:#bca3f3; font-size:12px; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.user-chip { display:flex; align-items:center; gap:8px; margin-left:10px; padding:4px 10px 4px 4px; border:1px solid rgba(255,255,255,.12); border-radius:999px; background:rgba(255,255,255,.05); color:var(--text); cursor:pointer; }
+.user-chip:hover { background:rgba(255,255,255,.1); }
+.user-avatar { width:28px; height:28px; display:grid; place-items:center; border-radius:50%; background:linear-gradient(145deg,#8d74ff,#4b56b7); font-size:13px; font-weight:900; color:#fff; }
+.user-chip-text { display:grid; text-align:left; line-height:1.15; }
+.user-chip-text strong { font-size:11px; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.user-chip-text small { color:var(--muted); font-size:9px; }
+.power-menu, .user-menu { position:fixed; z-index:90; width:230px; padding:8px; border:1px solid var(--line); border-radius:14px; background:var(--panel); box-shadow:0 22px 60px rgba(0,0,0,.5); backdrop-filter:blur(22px); }
+.power-menu[hidden], .user-menu[hidden] { display:none; }
+.power-menu button, .user-menu button { display:block; width:100%; padding:9px 10px; border:0; border-radius:9px; background:transparent; color:var(--text); text-align:left; font-size:12px; cursor:pointer; }
+.power-menu button:hover, .user-menu button:hover { background:rgba(255,255,255,.08); }
+.user-menu-head { padding:6px 10px 10px; border-bottom:1px solid rgba(255,255,255,.08); margin-bottom:6px; }
+.user-menu-head strong { display:block; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.user-menu-head small { color:var(--muted); font-size:10px; }
+.os-wallpaper-row .text-input { width:min(320px,100%); }
+body.os-locked .desktop { filter:brightness(.35) saturate(.7); pointer-events:none; }
 .premium-locked { max-width:600px; }
 .premium-locked .premium-paywall { margin-top:14px; padding:14px; border:1px solid rgba(245,197,66,.4); border-radius:12px; background:rgba(245,197,66,.08); }
 .premium-locked .premium-paywall strong { color:#ffe9a3; }
