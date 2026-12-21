@@ -28,6 +28,10 @@ body[data-theme="light"] {
   --input-bg: rgba(255,255,255,.85);
 }
 body[data-theme="light"] .desktop { background: radial-gradient(circle at 78% 18%, rgba(141,116,255,.28), transparent 24%), radial-gradient(circle at 22% 72%, rgba(88,214,255,.20), transparent 26%), linear-gradient(145deg,#eef3ff,#dbe6f8 58%,#e8eefc); }
+body[data-theme="light"] .desktop.has-custom-wallpaper { background-image: var(--wallpaper-bg, none); }
+body[data-theme="light"] .desktop-name, body[data-theme="light"] .status-icon, body[data-theme="light"] .clock span, body[data-theme="light"] .desktop-app { color: var(--text); text-shadow:none; }
+body[data-theme="light"] .desktop-app:hover { background: rgba(23,35,60,.07); }
+body[data-theme="light"] .desktop-widget small { color: var(--muted); }
 body[data-theme="light"] .desktop-bar, body[data-theme="light"] .side-panel, body[data-theme="light"] .start-menu, body[data-theme="light"] .taskbar { background: rgba(255,255,255,.82); }
 body[data-theme="light"] .window-titlebar { background: rgba(238,242,252,.8); }
 body[data-theme="light"] .text-input, body[data-theme="light"] textarea, body[data-theme="light"] select { color: var(--text); }
@@ -45,7 +49,11 @@ button { color: inherit; }
     radial-gradient(circle at 78% 18%, rgba(83, 92, 210, .24), transparent 24%),
     radial-gradient(circle at 22% 72%, rgba(28, 174, 205, .12), transparent 26%),
     linear-gradient(145deg, #09101f 0%, #080914 58%, #12162b 100%);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
+.desktop.has-custom-wallpaper { background-color: #070912; }
 .desktop::before { content:""; position:absolute; width:560px; height:560px; right:-170px; top:-250px; border:1px solid rgba(141,116,255,.16); border-radius:50%; box-shadow:0 0 120px rgba(82,88,210,.12), inset 0 0 100px rgba(82,88,210,.08); }
 .desktop-bar { position:absolute; z-index:40; top:0; left:0; right:0; height:48px; display:flex; align-items:center; padding:0 14px; border-bottom:1px solid rgba(255,255,255,.05); background:rgba(8,10,22,.24); backdrop-filter:blur(18px); }
 .prisma-mark, .taskbar-start { width:34px; height:34px; border:1px solid rgba(173,157,255,.35); border-radius:11px; background:linear-gradient(145deg,#8d74ff,#4b56b7); box-shadow:0 8px 28px rgba(91,74,210,.28); font-weight:800; cursor:pointer; }
@@ -125,7 +133,7 @@ button { color: inherit; }
 .desktop-widget { padding:12px 14px; border:1px solid rgba(255,255,255,.12); border-radius:16px; background:rgba(10,14,28,.55); backdrop-filter:blur(18px); box-shadow:0 14px 36px rgba(0,0,0,.28); }
 .desktop-widget small { display:block; color:#aeb9d4; font-size:9px; font-weight:800; letter-spacing:.14em; }
 .desktop-widget strong { display:block; margin:4px 0 2px; font-size:22px; line-height:1.1; }
-.desktop-widget span { display:block; color:#c8d0e6; font-size:11px; text-transform:capitalize; }
+.desktop-widget span { display:block; color:var(--muted); font-size:11px; text-transform:capitalize; }
 .center-icon { background:#2b6cb0; }.manager-icon { background:#276749; }.notifications-icon { background:#b7791f; }.explorer-icon { background:#2c5282; }.workspace-icon { background:#6b46c1; }.capture-icon { background:#c53030; }.clipboard-icon { background:#2d3748; }.gamemode-icon { background:#805ad5; }.security-icon { background:#237a57; }.widgets-icon { background:#975a16; }
 .premium-grid, .premium-widgets-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin-top:12px; }
 .premium-module-card { margin:0; }
@@ -148,7 +156,7 @@ button { color: inherit; }
 .boot-eyebrow { margin:16px 0 4px; color:var(--muted); font-size:10px; font-weight:800; letter-spacing:.18em; }
 .boot-card h1 { margin:0; font-size:22px; }
 .boot-progress { height:8px; margin:18px 0 10px; border-radius:999px; background:rgba(255,255,255,.08); overflow:hidden; }
-.boot-progress span { display:block; width:0; height:100%; border-radius:999px; background:linear-gradient(90deg,#8d74ff,#58d6ff); transition:width .35s ease; }
+.boot-progress span { display:block; width:0; height:100%; border-radius:999px; background:linear-gradient(90deg,var(--accent),var(--cyan)); transition:width .35s ease; }
 .boot-status { margin:0; color:var(--muted); font-size:12px; }
 .login-screen { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:20px; background:radial-gradient(circle at 25% 20%, rgba(141,116,255,.28), transparent 34%), radial-gradient(circle at 80% 78%, rgba(88,214,255,.16), transparent 32%), linear-gradient(150deg,#0a1020,#070914 60%,#11162b); }
 .login-screen[hidden] { display:none; }

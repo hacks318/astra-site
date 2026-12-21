@@ -1665,7 +1665,7 @@ function renderTasks(root) {
 }
 
 function renderSettings(root) {
-  root.innerHTML = `<div class="app-layout"><aside class="app-sidebar"><button class="sidebar-button active" id="settings-appearance">Aparência</button><button class="sidebar-button" id="settings-account">Conta</button><button class="sidebar-button" id="settings-system">Sistema</button><button class="sidebar-button" id="settings-premium">Prisma OS Premium</button><button class="sidebar-button" id="settings-permissions">Permissões do computador</button></aside><section class="app-main"><div class="settings-list"><div class="setting-row"><label>Tema claro<small>Alterna a aparência do ambiente e salva neste computador.</small></label><input id="setting-theme" type="checkbox" /></div><div class="setting-row"><label>Cor de destaque<small>Personaliza a identidade visual (também vale por área de trabalho Premium).</small></label><input id="setting-accent" type="color" value="#8d74ff" /></div><div class="setting-row"><label>Animações<small>Ativa transições e efeitos visuais.</small></label><input id="setting-motion" type="checkbox" checked /></div><div class="setting-row os-wallpaper-row"><label>Papel de parede<small>URL HTTPS de imagem (.png/.jpg/.webp). Vazio volta ao fundo padrão do PRISMA.</small></label><input id="setting-wallpaper" class="text-input" type="url" placeholder="https://exemplo.com/fundo.jpg" /></div></div><div class="permission-card premium-settings-card"><strong>CONTA PRISMA</strong><small id="account-settings-status">Verificando sua sessão...</small><div class="permission-actions"><button class="secondary-button" type="button" id="settings-account-lock">Bloquear tela</button><button class="secondary-button" type="button" id="settings-account-logout">Sair da conta</button></div><small>Sua sessão fica salva neste computador. Bloquear volta para a tela de login sem fechar os apps.</small></div><div class="permission-card premium-settings-card"><strong>SISTEMA</strong><small>Energia, reinício e atalhos do sistema. Bloquear: Ctrl+Shift+L · Fechar janela ativa: Alt+F4.</small><div class="permission-actions"><button class="secondary-button" type="button" id="settings-system-restart">Reiniciar o PRISMA</button><button class="secondary-button" type="button" id="settings-system-quit">Desligar</button></div></div><div class="permission-card premium-settings-card"><strong>PRISMA OS PREMIUM</strong><small id="premium-status">Verificando o servidor...</small><label class="premium-field">Servidor de ativação<input id="premium-api" class="text-input" type="url" placeholder="https://seu-servidor" autocomplete="off" /></label><label class="premium-field">Licença individual<input id="premium-license" class="text-input" type="text" placeholder="PRISMA-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" /></label><div class="permission-actions"><button class="primary-button" id="premium-activate" type="button">ATIVAR PREMIUM</button><button class="secondary-button" id="premium-deactivate" type="button" hidden>Desativar neste computador</button></div><small>Para usar Center, Manager, Capture, Clipboard, Game Mode, Security, Widgets e os demais módulos Premium, você precisa pagar (R$ 49,90/mês) e ativar a licença — o PRISMA reconhece sozinho. Sem licença, esses apps abrem com o aviso de pagamento. A versão gratuita continua sem ativação.</small></div></section></div>`;
+  root.innerHTML = `<div class="app-layout"><aside class="app-sidebar"><button class="sidebar-button active" id="settings-appearance">Aparência</button><button class="sidebar-button" id="settings-account">Conta</button><button class="sidebar-button" id="settings-system">Sistema</button><button class="sidebar-button" id="settings-premium">Prisma OS Premium</button><button class="sidebar-button" id="settings-permissions">Permissões do computador</button></aside><section class="app-main"><div class="settings-list"><div class="setting-row"><label>Tema claro<small>Alterna a aparência do ambiente e salva neste computador.</small></label><input id="setting-theme" type="checkbox" /></div><div class="setting-row"><label>Cor de destaque<small>Personaliza a identidade visual (também vale por área de trabalho Premium).</small></label><input id="setting-accent" type="color" value="#8d74ff" /></div><div class="setting-row"><label>Animações<small>Ativa transições e efeitos visuais.</small></label><input id="setting-motion" type="checkbox" checked /></div><div class="setting-row os-wallpaper-row"><label>Papel de parede<small>URL HTTPS de imagem (.png/.jpg/.webp). Vazio volta ao fundo padrão do PRISMA.</small></label><input id="setting-wallpaper" class="text-input" type="url" placeholder="https://exemplo.com/fundo.jpg" /></div><div class="setting-row"><label>Bloqueio automático<small>Trava a tela após inatividade (0 = nunca).</small></label><select id="setting-autolock" class="text-input"><option value="0">Nunca</option><option value="1">1 minuto</option><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select></div></div><div class="permission-card premium-settings-card"><strong>CONTA PRISMA</strong><small id="account-settings-status">Verificando sua sessão...</small><div class="permission-actions"><button class="secondary-button" type="button" id="settings-account-lock">Bloquear tela</button><button class="secondary-button" type="button" id="settings-account-logout">Sair da conta</button></div><small>Sua sessão fica salva neste computador. Bloquear volta para a tela de login sem fechar os apps.</small></div><div class="permission-card premium-settings-card"><strong>SISTEMA</strong><small>Energia, reinício e atalhos do sistema. Bloquear: Ctrl+Shift+L · Fechar janela ativa: Alt+F4.</small><div class="permission-actions"><button class="secondary-button" type="button" id="settings-system-restart">Reiniciar o PRISMA</button><button class="secondary-button" type="button" id="settings-system-quit">Desligar</button></div></div><div class="permission-card premium-settings-card"><strong>PRISMA OS PREMIUM</strong><small id="premium-status">Verificando o servidor...</small><label class="premium-field">Servidor de ativação<input id="premium-api" class="text-input" type="url" placeholder="https://seu-servidor" autocomplete="off" /></label><label class="premium-field">Licença individual<input id="premium-license" class="text-input" type="text" placeholder="PRISMA-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" /></label><div class="permission-actions"><button class="primary-button" id="premium-activate" type="button">ATIVAR PREMIUM</button><button class="secondary-button" id="premium-deactivate" type="button" hidden>Desativar neste computador</button></div><small>Para usar Center, Manager, Capture, Clipboard, Game Mode, Security, Widgets e os demais módulos Premium, você precisa pagar (R$ 49,90/mês) e ativar a licença — o PRISMA reconhece sozinho. Sem licença, esses apps abrem com o aviso de pagamento. A versão gratuita continua sem ativação.</small></div></section></div>`;
   let osSaveTimer = null;
   async function persistOsSettings(partial) {
     try {
@@ -1699,6 +1699,10 @@ function renderSettings(root) {
     const saved = await persistOsSettings({ wallpaper: value });
     if (saved) applyOsSettingsToUi(saved);
   });
+  $("#setting-autolock", root)?.addEventListener("change", async (event) => {
+    const saved = await persistOsSettings({ autoLockMinutes: Number(event.target.value) });
+    if (saved) applyOsSettingsToUi(saved);
+  });
   $("#settings-account-lock", root)?.addEventListener("click", () => lockOs());
   $("#settings-account-logout", root)?.addEventListener("click", async () => {
     try { await prisma.logoutAccount(); } catch {}
@@ -1715,10 +1719,12 @@ function renderSettings(root) {
     const motionToggle = $("#setting-motion", root);
     const accentInput = $("#setting-accent", root);
     const wallpaperInput = $("#setting-wallpaper", root);
+    const autoLockInput = $("#setting-autolock", root);
     if (themeToggle) themeToggle.checked = state.os.theme === "light";
     if (motionToggle) motionToggle.checked = state.os.motion !== "off";
     if (accentInput && state.os.accent) accentInput.value = state.os.accent;
     if (wallpaperInput) wallpaperInput.value = state.os.wallpaper || "";
+    if (autoLockInput) autoLockInput.value = String(state.os.autoLockMinutes || 0);
   }).catch(() => {});
   prisma.getAccount().then((account) => {
     const el = $("#account-settings-status", root);
@@ -1977,7 +1983,7 @@ $("#notifications-button").addEventListener("click", async () => {
   else openSidePanel("Central de notificações", `<div class="permission-card"><strong>Módulos locais prontos</strong><small>Ative o Prisma OS Premium para abrir o Prisma Notifications e centralizar os avisos dos apps.</small></div>`);
 });
 $("#clock-button").addEventListener("click", () => openSidePanel("Calendário", `<div class="permission-card"><strong>${new Date().toLocaleDateString("pt-BR", { weekday:"long", day:"numeric", month:"long", year:"numeric" })}</strong><small>Sem compromissos registrados.</small></div>`));
-$("#taskbar-tray").addEventListener("click", () => openSidePanel("Status do PRISMA", `<div class="permission-card"><strong>PRISMA OS</strong><small>Desktop ativo · aplicativos internos prontos · conexões locais protegidas.${premiumState.premium ? " Premium ativo neste computador." : ""}</small></div>`));
+$("#taskbar-tray")?.addEventListener("contextmenu", (event) => event.preventDefault());
 $("#premium-badge")?.addEventListener("click", () => openApp("premium-widgets"));
 
 prisma.onPremiumChanged((payload) => {
@@ -1987,6 +1993,18 @@ prisma.onPremiumChanged((payload) => {
   if (premiumState.premium) {
     refreshDesktopWidgets();
     applyActiveWorkspaceAccent();
+  }
+});
+
+prisma.onOsSessionChanged?.((payload) => {
+  if (payload?.locked) {
+    document.body.classList.add("os-locked");
+    showLoginScreen();
+    setLoginStatus("Sessão bloqueada. Entre novamente para desbloquear.", "error");
+  } else if (payload?.unlocked) {
+    document.body.classList.remove("os-locked");
+    hideLoginScreen();
+    if (payload.email) syncUserChrome(payload.email, premiumState.premium);
   }
 });
 
@@ -2059,9 +2077,34 @@ function applyOsSettingsToUi(os) {
   if (os.accent) document.documentElement.style.setProperty("--accent", os.accent);
   const desktop = $("#desktop");
   if (desktop) {
-    if (os.wallpaper) desktop.style.backgroundImage = `url("${os.wallpaper.replace(/"/g, "")}")`;
-    else desktop.style.backgroundImage = "";
+    if (os.wallpaper) {
+      desktop.classList.add("has-custom-wallpaper");
+      desktop.style.setProperty("--wallpaper-bg", `url("${os.wallpaper.replace(/"/g, "")}")`);
+      desktop.style.backgroundImage = `url("${os.wallpaper.replace(/"/g, "")}")`;
+    } else {
+      desktop.classList.remove("has-custom-wallpaper");
+      desktop.style.removeProperty("--wallpaper-bg");
+      desktop.style.backgroundImage = "";
+    }
   }
+  armAutoLock(os.autoLockMinutes);
+}
+
+let autoLockTimer = null;
+let lastActivityAt = Date.now();
+function armAutoLock(minutes) {
+  if (autoLockTimer) { clearTimeout(autoLockTimer); autoLockTimer = null; }
+  const mins = Number(minutes) || 0;
+  if (!mins) return;
+  autoLockTimer = setInterval(() => {
+    if (!document.body.classList.contains("os-locked") && Date.now() - lastActivityAt >= mins * 60_000) {
+      lockOs();
+    }
+  }, 30_000);
+  autoLockTimer.unref?.();
+}
+for (const type of ["mousemove", "mousedown", "keydown", "wheel", "touchstart"]) {
+  document.addEventListener(type, () => { lastActivityAt = Date.now(); }, { passive: true });
 }
 
 function syncUserChrome(email, premium) {
@@ -2094,6 +2137,7 @@ async function bootLoginGate() {
       hideLoginScreen();
       hideBootScreen();
       syncUserChrome(account.email, premiumState.premium);
+      setBootProgress(100, "Pronto");
       return;
     }
     showLoginScreen();
@@ -2197,10 +2241,21 @@ $("#user-chip")?.addEventListener("click", (event) => {
   event.stopPropagation();
   toggleFloatingMenu($("#user-menu"), event.currentTarget);
 });
-$("#taskbar-tray")?.addEventListener("click", (event) => {
-  event.stopPropagation();
-  toggleFloatingMenu($("#power-menu"), event.currentTarget);
-});
+let trayPowerHandlerBound = false;
+function bindTrayPowerMenu() {
+  const tray = $("#taskbar-tray");
+  if (!tray || trayPowerHandlerBound) return;
+  trayPowerHandlerBound = true;
+  tray.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleFloatingMenu($("#power-menu"), event.currentTarget);
+  });
+  tray.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    toggleFloatingMenu($("#power-menu"), event.currentTarget);
+  });
+}
+bindTrayPowerMenu();
 document.addEventListener("click", (event) => {
   const power = $("#power-menu");
   const user = $("#user-menu");

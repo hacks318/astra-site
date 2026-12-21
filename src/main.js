@@ -31,13 +31,24 @@ let osSessionQuitRequested = false;
 const OS_SESSION_KEY = "osSession";
 const OS_LOCKED_KEY = "osLocked";
 
+function sanitizeWallpaperUrl(value) {
+  const wallpaper = String(value || "").trim().slice(0, 500);
+  if (!wallpaper) return "";
+  let parsed;
+  try { parsed = new URL(wallpaper); } catch { return ""; }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) return "";
+  if (![".png", ".jpg", ".jpeg", ".webp", ".gif"].some((ext) => parsed.pathname.toLowerCase().endsWith(ext))) return "";
+  return parsed.href;
+}
+
 function readOsSettings(settings = readSettings()) {
   const osSettings = settings.os && typeof settings.os === "object" ? settings.os : {};
   return {
-    wallpaper: typeof osSettings.wallpaper === "string" && osSettings.wallpaper.trim() ? osSettings.wallpaper.trim().slice(0, 500) : "",
+    wallpaper: sanitizeWallpaperUrl(osSettings.wallpaper),
     theme: osSettings.theme === "light" ? "light" : "dark",
     accent: typeof osSettings.accent === "string" && /^#[0-9a-f]{6}$/i.test(osSettings.accent.trim()) ? osSettings.accent.trim() : "#8d74ff",
-    motion: osSettings.motion === "off" ? "off" : "on"
+    motion: osSettings.motion === "off" ? "off" : "on",
+    autoLockMinutes: [0, 1, 5, 15, 30].includes(Number(osSettings.autoLockMinutes)) ? Number(osSettings.autoLockMinutes) : 0
   };
 }
 
@@ -45,10 +56,11 @@ function writeOsSettings(partial) {
   const settings = readSettings();
   const current = readOsSettings(settings);
   settings.os = { ...current, ...partial };
-  settings.os.wallpaper = String(settings.os.wallpaper || "").slice(0, 500);
+  settings.os.wallpaper = sanitizeWallpaperUrl(settings.os.wallpaper);
   settings.os.theme = settings.os.theme === "light" ? "light" : "dark";
   settings.os.motion = settings.os.motion === "off" ? "off" : "on";
   settings.os.accent = /^#[0-9a-f]{6}$/i.test(settings.os.accent || "") ? settings.os.accent : current.accent;
+  settings.os.autoLockMinutes = [0, 1, 5, 15, 30].includes(Number(settings.os.autoLockMinutes)) ? Number(settings.os.autoLockMinutes) : 0;
   writeSettings(settings);
   return readOsSettings(settings);
 }
@@ -1642,6 +1654,7 @@ function unlockOsSession(email) {
   settings[OS_SESSION_KEY] = { email: email || "", unlockedAt: new Date().toISOString() };
   delete settings[OS_LOCKED_KEY];
   writeSettings(settings);
+  mainWindow?.webContents.send("os:session-changed", { unlocked: true, locked: false, email: email || "" });
 }
 
 ipcMain.handle("os:get", (event) => {
@@ -1650,11 +1663,15 @@ ipcMain.handle("os:get", (event) => {
   const account = (() => {
     try { return getAccountSettings(settings); } catch { return null; }
   })();
+  const locked = Boolean(settings[OS_LOCKED_KEY]);
+  // Sessão restaurada do disco conta como desbloqueada (ex.: após relaunch).
+  if (!locked && settings[OS_SESSION_KEY]) osSessionUnlocked = true;
   return {
-    unlocked: osSessionUnlocked,
-    locked: Boolean(settings[OS_LOCKED_KEY]),
+    unlocked: osSessionUnlocked && !locked,
+    locked,
     hasAccount: Boolean(account),
     email: account?.email || settings[OS_SESSION_KEY]?.email || "",
+    displayName: settings[OS_SESSION_KEY]?.displayName || settings.os?.displayName || "",
     os: readOsSettings(settings)
   };
 });
@@ -1673,6 +1690,7 @@ ipcMain.handle("os:lock", (event) => {
   const account = (() => { try { return getAccountSettings(settings); } catch { return null; } })();
   settings[OS_LOCKED_KEY] = { lockedAt: new Date().toISOString(), email: account?.email || settings[OS_SESSION_KEY]?.email || "" };
   writeSettings(settings);
+  mainWindow?.webContents.send("os:session-changed", { unlocked: false, locked: true, email: settings[OS_LOCKED_KEY].email });
   return { locked: true };
 });
 
@@ -1681,28 +1699,34 @@ ipcMain.handle("os:settings", (event, input) => {
   const partial = {};
   if (input && typeof input.wallpaper === "string") {
     const wallpaper = input.wallpaper.trim();
-    if (wallpaper && !wallpaper.startsWith("https://")) throw new Error("Papel de parede precisa ser URL HTTPS ou caminho local autorizado.");
-    if (wallpaper && wallpaper.startsWith("https://")) {
-      try {
-        const parsed = new URL(wallpaper);
-        if (![".png", ".jpg", ".jpeg", ".webp", ".gif"].some((ext) => parsed.pathname.toLowerCase().endsWith(ext))) {
-          throw new Error("O papel de parede precisa ser imagem (.png, .jpg, .webp ou .gif).");
-        }
-      } catch (error) {
-        if (error instanceof TypeError) throw new Error("URL de papel de parede inválida.");
-        throw error;
-      }
+    if (wallpaper && !wallpaper.startsWith("https://")) throw new Error("Papel de parede precisa ser URL HTTPS de imagem.");
+    if (wallpaper && !sanitizeWallpaperUrl(wallpaper)) {
+      throw new Error("O papel de parede precisa ser imagem HTTPS (.png, .jpg, .webp ou .gif).");
     }
     partial.wallpaper = wallpaper;
   }
   if (input?.theme === "light" || input?.theme === "dark") partial.theme = input.theme;
   if (input?.motion === "off" || input?.motion === "on") partial.motion = input.motion;
   if (typeof input?.accent === "string" && /^#[0-9a-f]{6}$/i.test(input.accent.trim())) partial.accent = input.accent.trim();
+  if ([0, 1, 5, 15, 30].includes(Number(input?.autoLockMinutes))) partial.autoLockMinutes = Number(input.autoLockMinutes);
+  if (typeof input?.displayName === "string") {
+    const displayName = input.displayName.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40);
+    const settings = readSettings();
+    settings.os = { ...readOsSettings(settings), ...(partial.wallpaper !== undefined ? { wallpaper: partial.wallpaper } : {}), displayName };
+    writeSettings(settings);
+  }
   return writeOsSettings(partial);
 });
 
 ipcMain.handle("os:relaunch", (event) => {
   requireMainAppEvent(event);
+  const settings = readSettings();
+  if (settings[OS_LOCKED_KEY]) {
+    delete settings[OS_LOCKED_KEY];
+    settings[OS_SESSION_KEY] = { email: settings[OS_SESSION_KEY]?.email || "", unlockedAt: new Date().toISOString() };
+    writeSettings(settings);
+  }
+  osSessionUnlocked = true;
   app.relaunch();
   app.quit();
   return { relaunched: true };
@@ -2375,6 +2399,7 @@ function createWindow() {
   mainWindow.on("closed", () => {
     mainWindow = undefined;
     microphoneConsentGranted = false;
+    osSessionUnlocked = false;
   });
   mainWindow.loadFile(path.join(__dirname, "index.html"));
 }

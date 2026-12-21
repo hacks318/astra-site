@@ -6,6 +6,11 @@ contextBridge.exposeInMainWorld("prisma", {
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings),
   getOs: () => ipcRenderer.invoke("os:get"),
+  onOsSessionChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("os:session-changed", listener);
+    return () => ipcRenderer.removeListener("os:session-changed", listener);
+  },
   unlockOs: (input) => ipcRenderer.invoke("os:unlock", input),
   lockOs: () => ipcRenderer.invoke("os:lock"),
   saveOsSettings: (input) => ipcRenderer.invoke("os:settings", input),
