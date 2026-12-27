@@ -1,6 +1,6 @@
 {
   "name": "prisma-assistant",
-  "version": "1.0.37",
+  "version": "1.0.38",
   "description": "PRISMA OS — ecossistema de produtividade e inteligência artificial para Windows.",
   "main": "src/main.js",
   "author": "PRISMA",
