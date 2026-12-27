@@ -2269,7 +2269,8 @@ function wireLoginScreen() {
       syncUserChrome(result.email, premiumState.premium);
       hideLoginScreen();
     } catch (error) {
-      setLoginStatus(error.message, "error");
+      const message = String(error.message || "Não foi possível entrar.").replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, "");
+      setLoginStatus(message, "error");
     } finally {
       loginState.busy = false;
       if (submit) submit.disabled = false;

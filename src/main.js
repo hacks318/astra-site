@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, nativeImage, safeStorage, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, clipboard, desktopCapturer, ipcMain, nativeImage, safeStorage, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const { createHash, randomUUID } = require("node:crypto");
 const fs = require("node:fs");
@@ -778,7 +778,7 @@ async function accountRequest(account, route, options = {}) {
   try {
     result = await response.json();
   } catch {
-    throw new Error("A API PRISMA retornou uma resposta inválida.");
+    throw new Error(`A API PRISMA respondeu ${response.status} sem dados válidos. O servidor pode estar fora do ar ou o túnel público caiu; tente de novo em alguns minutos ou continue como visitante.`);
   }
   if (!response.ok) throw new Error(result.error || `A API PRISMA respondeu ${response.status}.`);
   return result;
@@ -837,7 +837,7 @@ async function premiumRequest(apiBase, route, options = {}) {
   }
   let result;
   try { result = await response.json(); } catch {
-    throw new Error("O servidor Premium retornou uma resposta inválida.");
+    throw new Error(`O servidor Premium respondeu ${response.status} sem dados válidos. Ele pode estar fora do ar ou o túnel público caiu; tente de novo em alguns minutos.`);
   }
   if (!response.ok) {
     const requestError = new Error(result.error || `O servidor Premium respondeu ${response.status}.`);
@@ -1767,7 +1767,7 @@ ipcMain.handle("account:authenticate", async (event, input) => {
   try {
     result = await response.json();
   } catch {
-    throw new Error("A API PRISMA retornou uma resposta inválida.");
+    throw new Error(`A API PRISMA respondeu ${response.status} sem dados válidos. O servidor da conta está fora do ar ou o túnel público caiu; tente de novo em alguns minutos ou continue como visitante.`);
   }
   if (!response.ok) throw new Error(result.error || `A API PRISMA respondeu ${response.status}.`);
   if (!safeStorage.isEncryptionAvailable()) {
@@ -2385,6 +2385,9 @@ ipcMain.handle("filesystem:action", async (event, input) => {
 
 function createWindow() {
   microphoneConsentGranted = false;
+  // Sem barra de menu padrão do Electron (File/Edit/View...): o PRISMA é um
+  // ambiente próprio; atalhos e menus ficam por conta da interface dele.
+  Menu.setApplicationMenu(null);
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 820,
