@@ -131,6 +131,17 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 - **Etapa 3 (App) parcial neste commit:** barra de menu padrão do Electron removida (`Menu.setApplicationMenu(null)` em `createWindow`); erros de “resposta inválida” da API/conta/Premium agora mostram o status HTTP e texto claro (servidor/túnel fora do ar, continuar como visitante), e o login limpa o prefixo `Error invoking remote method…`. Diagnóstico S6 acima. Teste manual em dev: login contra servidor inválido local exibiu a mensagem nova limpa; janela dev ficou sem File/Edit/View/Window/Help (só a barra de título). Pendente no restante da Etapa 3: instalar/atualizar/desinstalar em Windows 10 **e** 11 (só testável na build atual e nas instaladas pelo usuário), AI/Explorador/Studio/Store/Voice com/sem rede e Ollama.
 - **Continua pendente:** S4 (VM não é sandbox), S6 (fallback Serveo), e todos os itens de Site/App/Servidor abaixo (Etapas 2–6).
 
+## Domínio próprio — prismaos.app (decidido 27/12/2026, aguardando registro)
+
+- Escolha do proprietário: **registrar `prismaos.app`** (`prisma.com` é de outra empresa). O registro é feito na conta do proprietário (registrador/DNS — Cloudflare Registrar é o caminho mais simples, DNS no mesmo lugar); custo anual e disponibilidade são conferidos no ato.
+- **Não** commitar `site/CNAME` nem trocar URLs antes de o domínio estar registrado e com DNS apontado — ativar o domínio no Pages antes disso redireciona o endereço atual (`hacks318.github.io/astra-site/site/`) para um domínio morto.
+- Checklist na ativação (nesta ordem):
+  1. DNS: apex `prismaos.app` com A `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` (GitHub Pages); `www` CNAME `hacks318.github.io`.
+  2. GitHub: repo → Settings → Pages → Custom domain `prismaos.app` (+ `site/CNAME` no deploy) → aguardar certificado → Enforce HTTPS.
+  3. Conferir `https://prismaos.app/` no ar (links internos são relativos — nada muda neles).
+  4. Código (release nova do app): `STORE_CATALOG_URL` em `src/main.js` → `https://prismaos.app/store/catalog.json`; `isStorePackageUrl` em `src/browser-policy.js` aceitar a origem nova **mantendo a antiga** na transição (+ testes); `packageUrl`s de `site/store/catalog.json` → `https://prismaos.app/store/apps/*.prismaapp`; CORS `ASTRA_WEB_ORIGINS`/default em `api/server.mjs` incluir `https://prismaos.app` mantendo a origem atual (+ testes).
+  5. Atualizar documentos/links públicos para o domínio novo.
+
 ## Decisões tomadas (já no código)
 
 - Electron + site estático no GitHub Pages via Actions (artefato = pasta `site/`).
