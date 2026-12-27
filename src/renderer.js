@@ -983,9 +983,13 @@ async function renderStore(root) {
 
   function loadEmbeddedStore(url) {
     embeddedStatus.textContent = "Carregando Microsoft Store dentro do PRISMA...";
-    Promise.resolve(embeddedStore.loadURL(url)).catch((error) => {
+    try {
+      Promise.resolve(embeddedStore.loadURL(url)).catch((error) => {
+        embeddedStatus.textContent = `Não foi possível abrir a página da loja: ${error.message}`;
+      });
+    } catch (error) {
       embeddedStatus.textContent = `Não foi possível abrir a página da loja: ${error.message}`;
-    });
+    }
   }
   for (const button of $$("[data-store-home]", root)) {
     button.addEventListener("click", () => loadEmbeddedStore(button.dataset.storeHome));
@@ -1014,8 +1018,11 @@ async function renderStore(root) {
   }
   storeTabButton.addEventListener("click", () => {
     activateStoreTab();
-    const currentUrl = embeddedStore.getURL();
-    embeddedStore.loadURL(currentUrl || MICROSOFT_STORE_HOME).catch(() => {});
+    let currentUrl = "";
+    try { currentUrl = embeddedStore.getURL(); } catch {}
+    try {
+      embeddedStore.loadURL(currentUrl || MICROSOFT_STORE_HOME).catch(() => {});
+    } catch {}
   });
   catalogTabButton.addEventListener("click", activateCatalogTab);
 
@@ -1283,9 +1290,15 @@ function renderBrowser(root, initialUrl = "https://www.google.com", installedApp
   let loadFailure = "";
 
   const updateControls = () => {
-    back.disabled = !view.canGoBack();
-    forward.disabled = !view.canGoForward();
+    try {
+      back.disabled = !view.canGoBack();
+      forward.disabled = !view.canGoForward();
+    } catch {
+      back.disabled = true;
+      forward.disabled = true;
+    }
   };
+  view.addEventListener("dom-ready", updateControls);
   const navigate = (input) => {
     const value = input.trim();
     if (!value) return;
@@ -1314,10 +1327,15 @@ function renderBrowser(root, initialUrl = "https://www.google.com", installedApp
     address.value = url.href;
     loadFailure = "";
     status.textContent = `Carregando ${url.hostname}...`;
-    view.loadURL(url.href).catch((error) => {
+    try {
+      view.loadURL(url.href).catch((error) => {
+        loadFailure = error.message;
+        status.textContent = `Não foi possível carregar a página: ${error.message}`;
+      });
+    } catch (error) {
       loadFailure = error.message;
       status.textContent = `Não foi possível carregar a página: ${error.message}`;
-    });
+    }
   };
 
   form.addEventListener("submit", (event) => {
@@ -1427,7 +1445,7 @@ function renderAI(root) {
     log.append(item);
     log.scrollTop = log.scrollHeight;
   }
-  append("assistant", "Olá. Sou a PRISMA AI. Posso conversar, analisar arquivos e controlar os aplicativos internos autorizados.");
+  append("assistant", "Olá. Sou a PRISMA AI. Posso conversar, ajudar com códigos e ideias e — só com a sua confirmação — abrir aplicativos internos.");
   form.onsubmit = async (event) => {
     event.preventDefault();
     const text = input.value.trim();
