@@ -55,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 - Servidor Premium/Kiwify local: `premium-server.ps1` (exige túnel Serveo; ver problemas conhecidos).
 - Variáveis de servidor: ver `.env.example` (placeholders, sem valores reais).
 
-**Resultado dos testes em 27/12/2026 (máquina do dev, Windows build 26300):** `test:desktop` 35/35 e `test:api` 12/12 passaram. Testes manuais de instalação/Windows 10, navegador e celular **não** foram feitos nesta revisão.
+**Resultado dos testes em 27/12/2026 (máquina do dev, Windows build 26300):** `test:desktop` 35/35 e `test:api` 12/12 passaram. Na Etapa 0 desta revisão, os mesmos testes foram reexecutados **com o working tree atual (incl. diff não commitado abaixo)** e passaram 35/35 e 12/12. Testes manuais de instalação/Windows 10, navegador e celular **não** foram feitos nesta revisão.
 
 ## O que funciona hoje (com evidência)
 
@@ -67,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 - **Loja (hoje):** Microsoft Store oficial (`apps.microsoft.com`) embutida como página; busca somente-leitura no catálogo WinGet/`msstore` com validação da fonte; atalhos web `.prismaapp` dentro do PRISMA; "ambiente virtual" (`Prisma/VM`) que baixa **somente portáteis** (ZIP/EXE), confere SHA-256 quando disponível, recusa instaladores de sistema (MSI/MSIX/etc.) e redireciona `APPDATA`/`LOCALAPPDATA`/`TEMP`/`USERPROFILE` para `data/<app>/`. Remover app da VM pede confirmação (`window.confirm`). Sem IPC de instalar no Windows exposto no `preload`.
 - **Terminal:** só comandos de uma lista fixa (`ajuda`, `limpar`, `hora`, `projetos`, `quem sou eu`). Não executa comandos arbitrários.
 - **PC Connect:** descobre apps do Menu Iniciar; abertura por app exige permissão salva daquele app; há lista de bloqueados.
-- **Voice (hoje, grátis):** reconhecimento de fala pt-BR (`SpeechRecognition`) com consentimento de microfone exigido no processo principal; comandos por palavra-chave abrem apps internos. Sem tratador de erro de reconhecimento (ver problemas).
+- **Voice (hoje, grátis):** reconhecimento de fala pt-BR (`SpeechRecognition`) com consentimento de microfone exigido no processo principal; comandos por palavra-chave abrem apps internos. No commit não havia tratador de erro de reconhecimento; o working tree não commitado adiciona `onerror` (ver **Estado atual**).
 - **Premium (hoje):** 10 módulos (Center, Manager, Notifications, Explorer, Workspace, Capture, Clipboard, Game Mode, Security, Widgets) exigem `requirePremiumFeature` no processo principal, validado no servidor via `/v1/premium/status` (cache de 60s); token guardado criptografado via `safeStorage`. Webhook Kiwify com HMAC-SHA1, idempotência por fingerprint, licença guardada como hash, reembolso/chargeback revoga, download Premium por ticket de uso único (2 min). Fluxo coberto por teste na API.
 - **Contas (servidor):** cadastro/login, sessões com hash, chats salvos por usuário. No app há tela de login e opção "continuar como visitante". **Contas ainda não estão ligadas ao Premium** (licença é por compra/e-mail).
 
@@ -84,13 +84,13 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 
 ### Segurança
 
-- **S1 — `openExternalApp` concede permissão sozinho:** no renderer, ao receber `CONFIRMATION_REQUIRED` ele chama `setPcPermission(app.id, true)` e abre o app do Windows, sem diálogo explícito de confirmação com o usuário.
+- **S1 — `openExternalApp` concede permissão:** no commit, ao receber `CONFIRMATION_REQUIRED` ele chama `setPcPermission(app.id, true)` e abre o app do Windows, sem diálogo explícito. **Working tree (não commitado):** `renderer.js` agora pede `window.confirm(...)` antes de salvar a permissão — aguardando revisão/aprovação e teste manual na Etapa 1.
 - **S2 — IA/intenção por texto executa ações:** após cada resposta, `executeVoiceIntent(texto do usuário)` casa palavras-chave e abre apps internos e externos automaticamente, sem confirmação separada.
-- **S3 — Apagar existe no `main` sem confirmação embutida:** `filesystem:action` aceita `delete` recursivo dentro das raízes autorizadas. Hoje a UI básica não chama delete, mas a porta IPC existe; qualquer uso futuro precisa de confirmação no `main`/UI.
+- **S3 — Apagar/renomear no `main`:** no commit, `filesystem:action` aceitava `delete` recursivo e `rename` dentro das raízes autorizadas sem confirmação embutida (a UI básica não chamava). **Working tree (não commitado):** `main.js` exige `confirmed === true` para `rename` e `delete` (senão `CONFIRMATION_REQUIRED`) — falta a UI pedir essa confirmação quando expuser delete/rename, e teste manual.
 - **S4 — VM atual não é sandbox:** portáteis da `Prisma/VM` rodam como processos comuns do Windows; só variáveis de ambiente são redirecionadas. App pode ignorá-las e escrever fora da pasta. Não prometer isolamento total.
-- **S5 — `windows-app-manager.js` mantém métodos de instalar/atualizar/desinstalar via WinGet** no pacote, embora o IPC atual não os exponha. Avaliar remover ou manter estritamente sem exposição.
+- **S5 — WinGet instalar/atualizar/desinstalar:** no commit, `windows-app-manager.js` mantinha esses métodos (não expostos por IPC). **Working tree (não commitado):** métodos/`createOperationArgs` removidos do gerenciador (sobra histórico somente-leitura e schema legado) e teste novo afirma `startInstall/startUpdate/startUninstall/startOperation/createOperationArgs === undefined` — aguardando revisão/aprovação.
 - **S6 — Fallback público de API por túnel:** `site.js`/`premium.js` e `premium-server.ps1` usam domínio fixo do Serveo (`serveousercontent.com`) e o script usa `StrictHostKeyChecking=no`. Servidor depende do PC do proprietário ligado. Trocar por hospedagem estável na etapa de pagamento.
-- **S7 — Voice sem `onerror`:** se o reconhecimento falhar (sem internet/suporte), a falha é silenciosa para o usuário.
+- **S7 — Voice sem `onerror` (no commit):** falha de reconhecimento era silenciosa. **Working tree (não commitado):** `recognition.onerror` com mensagens pt-BR por tipo de erro + `try/catch` no `start()` — aguardando teste manual (sem internet/sem microfone/bloqueado) na Etapa 1/3.
 - **Varredura de segredos (27/12/2026):** busca por padrões fortes (`sk-`, `ghp_`, `AKIA`, chaves privadas, `xox`) em todas as revisões do git **não encontrou segredos reais**. `.env` não existe localmente nem está versionado; tokens são gerados fora do repo (`%LOCALAPPDATA%\PRISMA\`). Tokens em testes são fictícios (`kiwify-token-de-teste`, `admin-test-token`). Não é uma varredura completa (ex.: gitleaks) — repetir na etapa de segurança. URL de checkout da Kiwify aparece hardcoded em `site.js`, `premium.js`, `renderer.js` e `runtime-config.js` (URL pública, não é segredo, mas contradiz o README que diz depender só de variável).
 
 ### Site
@@ -117,6 +117,14 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 - **P2 — Licença desacoplada da conta:** compra gera licença por e-mail/pedido, não por `user_id`. O fluxo novo (pagar → ativar no servidor → entrar na conta) exige vincular compra/entitlement ao usuário.
 - **P3 — Modelo de download atual ≠ plano:** hoje há instalador Premium separado protegido por ticket e licença para baixar. O plano é **um instalador só** (sem licença para baixar), com Premium verificado no servidor.
 - **P4 — Hospedagem do servidor em aberto:** hoje roda local + túnel Serveo ou Docker/Caddy em VM. Cloudflare Workers ou Supabase exigem adaptar o servidor Node/SQLite (`api/server.mjs`). Decisão na etapa de pagamento, com custos e migração.
+
+## Estado atual (Etapa 0 — 27/12/2026)
+
+- Branch `main` em `1bf236f` (AGENTS.md) sobre `23089f0` (1.0.36). **Working tree com alterações não commitadas** em 4 arquivos — não foram aprovadas nem commitadas nesta etapa; testes automatizados reexecutados com elas passaram (35/35 desktop + 12/12 API), mas **não houve teste manual no app** dessas mudanças:
+  - `src/main.js`: `rename`/`delete` em `filesystem:action` exigem `confirmed === true`.
+  - `src/renderer.js`: confirmação explícita antes de `setPcPermission(app.id, true)` em `openExternalApp`; `recognition.onerror` + `try/catch` no `start()` da Voice; confirmação ao excluir área de trabalho (Premium Workspace).
+  - `src/windows-app-manager.js` + `.test.js`: remoção dos métodos de instalar/atualizar/desinstalar via WinGet (gerenciador vira somente-leitura para catálogo/histórico).
+- **Continua pendente mesmo com esse diff:** S2 (`executeVoiceIntent` automático após resposta da IA e após transcrição de voz, inclusive `abra o …` que clica em app externo), S4 (VM não é sandbox), S6 (fallback Serveo), varredura completa de segredos (git + instalador) e todos os itens de Site/App/Servidor abaixo.
 
 ## Decisões tomadas (já no código)
 
