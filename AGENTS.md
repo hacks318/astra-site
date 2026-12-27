@@ -1,0 +1,156 @@
+# AGENTS.md — PRISMA
+
+> Guia do projeto para humanos e agentes. Atualizar ao fim de cada etapa.
+> **Nunca colocar chaves, senhas ou tokens reais neste arquivo.**
+
+## O que é o PRISMA
+
+PRISMA é um ecossistema para Windows composto por:
+
+1. **Site público** no GitHub Pages (`site/`): página principal, Premium, instalação, admin e chat web.
+2. **App para Windows** (`src/`): aplicativo Electron chamado PRISMA (ecossistema "PRISMA OS"), com PRISMA AI, Explorador, Studio, Navegador, Loja, Terminal, Galeria, Downloads, Tarefas e Configurações, além de módulos Premium.
+3. **Servidor** (`api/server.mjs`): Node.js com SQLite. Contas e chats, proxy de chat (Ollama/OpenAI), licenças Premium, webhook de pagamento e área admin.
+
+A IA roda localmente via Ollama (padrão `qwen2.5:3b` em `127.0.0.1:11434`) ou, opcionalmente, via API compatível com OpenAI usando chave do próprio usuário, guardada criptografada no Windows (`safeStorage`).
+
+## Estrutura de pastas
+
+| Caminho | Conteúdo |
+|---|---|
+| `index.html` (raiz do repo) | Redireciona para `./site/`. Título legado "Download Astra IA". **Atenção:** o deploy do GitHub Pages publica só a pasta `site/` como raiz, então este arquivo não é a página publicada. |
+| `site/` | Site estático publicado. `index.html` (principal), `premium.html`, `instalar.html`, `admin.html`, `chat.html` (demonstração web), `store/` (catálogo de atalhos web `.prismaapp`), `downloads/` (instaladores commitados, versões 1.0.9–1.0.36) |
+| `src/` | App Electron. `main.js` (processo principal + IPC), `preload.js` (ponte `window.prisma`), `renderer.js` (tela/janelas/módulos), `prisma-vm.js` (ambiente virtual de portáteis), `windows-app-manager.js` (busca WinGet/Microsoft Store), `lg-tv.js` (TVs), `browser-policy.js`, `ipc-security.js` |
+| `api/` | `server.mjs` (servidor completo), `server.test.mjs`, `start-local.ps1`, `Dockerfile`, `deploy-vm.sh` |
+| `mobile/`, `ios/` | Apps legados "Astra" (Android Kotlin e iOS Swift). Fora do escopo atual (site + Windows), mantidos no repo |
+| `.github/workflows/` | `deploy-site.yml` (publica `site/` no Pages e injeta `runtime-config.js` a partir das variáveis), `build-android.yml`, `build-ios.yml` |
+| `install.ps1` | `npm install` + `npm run dist` + abre o instalador gerado |
+| `premium-server.ps1` | Sobe API local + túnel público Serveo. Tokens gerados em `%LOCALAPPDATA%\PRISMA\` (fora do repo) |
+| `acesso-kiwify.ps1` | Abre Chrome com perfil copiado para automação da Kiwify (script de setup do proprietário) |
+| `docker-compose.yml` + `Caddyfile` | Ollama + API + Caddy (alternativa de servidor em VM) |
+| `release/` | Saída local do electron-builder (ignorado pelo git) |
+| `build/` | Vazia no momento |
+
+## Tecnologias
+
+- **Desktop:** Electron 38, electron-builder 26 (NSIS para Windows 10/11 64 bits), JavaScript puro (sem framework), `node:sqlite` (`DatabaseSync`), pacote `ws`.
+- **Site:** HTML/CSS/JS estático, sem build. Publicado via GitHub Actions (`upload-pages-artifact` da pasta `site/`).
+- **Servidor:** Node.js (HTTP nativo, sem framework), SQLite local, rate-limit próprio, hashes SHA-256 para tokens/licenças.
+- **IA:** Ollama local (padrão) ou endpoint compatível OpenAI com chave do usuário.
+- **Pagamento atual:** Kiwify (webhook HMAC-SHA1 + licença individual). **Plano:** trocar por Mercado Pago (Pix e cartão, pagamento único).
+
+## Como rodar e testar
+
+```powershell
+npm install
+npm start            # abre o app Electron
+
+npm run test:desktop # testes de src/*.test.js
+npm run test:api     # testes de api/*.test.mjs
+
+powershell -ExecutionPolicy Bypass -File .\install.ps1   # gera e abre o instalador (release/)
+powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ollama na rede local
+```
+
+- Site: servir a pasta `site/` (ou a raiz do repo localmente). O deploy injeta `PRISMA_API_BASE_URL` e `KIWIFY_CHECKOUT_URL` em `site/runtime-config.js` a partir das variáveis do GitHub Pages.
+- Servidor Premium/Kiwify local: `premium-server.ps1` (exige túnel Serveo; ver problemas conhecidos).
+- Variáveis de servidor: ver `.env.example` (placeholders, sem valores reais).
+
+**Resultado dos testes em 27/12/2026 (máquina do dev, Windows build 26300):** `test:desktop` 35/35 e `test:api` 12/12 passaram. Testes manuais de instalação/Windows 10, navegador e celular **não** foram feitos nesta revisão.
+
+## O que funciona hoje (com evidência)
+
+- **Testes automatizados** desktop (browser-policy, ipc-security, prisma-vm, windows-app-manager) e API (contas, chat, webhook Kiwify, licenças, download) — passando.
+- **PRISMA AI (app):** chat em streaming com Ollama local; tenta iniciar `ollama serve` se necessário; mensagens de erro para modelo ausente/não instalado. Modo Educação com prompt defensivo.
+- **Explorador básico:** lista Nova pasta/arquivo só dentro das raízes autorizadas — Documentos, Imagens, Downloads e `userData/Prisma` (`isAuthorizedPrismaPath` em `src/main.js`). A UI básica não expõe apagar/renomear.
+- **Studio básico:** editor com pré-visualização controlada de HTML/CSS/JS.
+- **Navegador interno:** webview com `preload` removido, `sandbox`, sem nodeIntegration; downloads de executáveis/instaladores (.exe/.msi/.bat/.ps1 etc.) bloqueados (`browser-policy.js`); protocolos do sistema bloqueados.
+- **Loja (hoje):** Microsoft Store oficial (`apps.microsoft.com`) embutida como página; busca somente-leitura no catálogo WinGet/`msstore` com validação da fonte; atalhos web `.prismaapp` dentro do PRISMA; "ambiente virtual" (`Prisma/VM`) que baixa **somente portáteis** (ZIP/EXE), confere SHA-256 quando disponível, recusa instaladores de sistema (MSI/MSIX/etc.) e redireciona `APPDATA`/`LOCALAPPDATA`/`TEMP`/`USERPROFILE` para `data/<app>/`. Remover app da VM pede confirmação (`window.confirm`). Sem IPC de instalar no Windows exposto no `preload`.
+- **Terminal:** só comandos de uma lista fixa (`ajuda`, `limpar`, `hora`, `projetos`, `quem sou eu`). Não executa comandos arbitrários.
+- **PC Connect:** descobre apps do Menu Iniciar; abertura por app exige permissão salva daquele app; há lista de bloqueados.
+- **Voice (hoje, grátis):** reconhecimento de fala pt-BR (`SpeechRecognition`) com consentimento de microfone exigido no processo principal; comandos por palavra-chave abrem apps internos. Sem tratador de erro de reconhecimento (ver problemas).
+- **Premium (hoje):** 10 módulos (Center, Manager, Notifications, Explorer, Workspace, Capture, Clipboard, Game Mode, Security, Widgets) exigem `requirePremiumFeature` no processo principal, validado no servidor via `/v1/premium/status` (cache de 60s); token guardado criptografado via `safeStorage`. Webhook Kiwify com HMAC-SHA1, idempotência por fingerprint, licença guardada como hash, reembolso/chargeback revoga, download Premium por ticket de uso único (2 min). Fluxo coberto por teste na API.
+- **Contas (servidor):** cadastro/login, sessões com hash, chats salvos por usuário. No app há tela de login e opção "continuar como visitante". **Contas ainda não estão ligadas ao Premium** (licença é por compra/e-mail).
+
+## O que falta (frente ao objetivo)
+
+1. **Segurança:** confirmar confirmação para executar comandos/apagar em todos os caminhos da IA; corrigir concessões automáticas (ver problemas); varredura completa de segredos em git/instalador.
+2. **Site:** título/marca só "PRISMA" na página principal sem mudar a URL; preço, contato `[CONTATO]`, reembolso, termos e privacidade; promessa da Store reescrita para só o que funciona; teste de links/botões/console e responsivo celular/PC.
+3. **App:** teste manual instalar/atualizar/desinstalar em Windows 10 e 11; mensagens claras sem internet ou sem Ollama em AI, Explorador, Studio, Store e Voice.
+4. **Instalador na Store com Sandboxie-Plus:** hoje não existe (`Start.exe`/`/box:` não aparecem no código). Decidir via documentação oficial e licença comercial; protótipo simples que roda na caixa e nunca fora dela em caso de falha.
+5. **Planos:** formalizar matriz Grátis × Premium (ver decisões pendentes). Voz hoje é grátis; o plano coloca Voice no Premium — **não remover do grátis sem aprovação**.
+6. **Pagamento Mercado Pago:** criar conta → pagar (Pix/cartão, único, R$ `[PREÇO]`) → webhook validado → servidor ativa → entrar na conta no app. Hoje é Kiwify + licença avulsa + instalador Premium separado. Chave secreta e verificação Premium só no servidor. "Verificar minha compra"; tratar pendente/recusado/reembolsado; testar em ambiente de teste; manter quem já comprou; só então desligar a Kiwify.
+
+## Problemas conhecidos
+
+### Segurança
+
+- **S1 — `openExternalApp` concede permissão sozinho:** no renderer, ao receber `CONFIRMATION_REQUIRED` ele chama `setPcPermission(app.id, true)` e abre o app do Windows, sem diálogo explícito de confirmação com o usuário.
+- **S2 — IA/intenção por texto executa ações:** após cada resposta, `executeVoiceIntent(texto do usuário)` casa palavras-chave e abre apps internos e externos automaticamente, sem confirmação separada.
+- **S3 — Apagar existe no `main` sem confirmação embutida:** `filesystem:action` aceita `delete` recursivo dentro das raízes autorizadas. Hoje a UI básica não chama delete, mas a porta IPC existe; qualquer uso futuro precisa de confirmação no `main`/UI.
+- **S4 — VM atual não é sandbox:** portáteis da `Prisma/VM` rodam como processos comuns do Windows; só variáveis de ambiente são redirecionadas. App pode ignorá-las e escrever fora da pasta. Não prometer isolamento total.
+- **S5 — `windows-app-manager.js` mantém métodos de instalar/atualizar/desinstalar via WinGet** no pacote, embora o IPC atual não os exponha. Avaliar remover ou manter estritamente sem exposição.
+- **S6 — Fallback público de API por túnel:** `site.js`/`premium.js` e `premium-server.ps1` usam domínio fixo do Serveo (`serveousercontent.com`) e o script usa `StrictHostKeyChecking=no`. Servidor depende do PC do proprietário ligado. Trocar por hospedagem estável na etapa de pagamento.
+- **S7 — Voice sem `onerror`:** se o reconhecimento falhar (sem internet/suporte), a falha é silenciosa para o usuário.
+- **Varredura de segredos (27/12/2026):** busca por padrões fortes (`sk-`, `ghp_`, `AKIA`, chaves privadas, `xox`) em todas as revisões do git **não encontrou segredos reais**. `.env` não existe localmente nem está versionado; tokens são gerados fora do repo (`%LOCALAPPDATA%\PRISMA\`). Tokens em testes são fictícios (`kiwify-token-de-teste`, `admin-test-token`). Não é uma varredura completa (ex.: gitleaks) — repetir na etapa de segurança. URL de checkout da Kiwify aparece hardcoded em `site.js`, `premium.js`, `renderer.js` e `runtime-config.js` (URL pública, não é segredo, mas contradiz o README que diz depender só de variável).
+
+### Site
+
+- **W1 — Raiz legada:** `index.html` da raiz tem título "Download Astra IA" e branding Astra persiste em `mobile/`, `ios/` e mensagens ("API da Astra"). A página publicada é `site/index.html`.
+- **W2 — Versão desatualizada:** `site/instalar.html` aponta para `PRISMA-Setup-1.0.33.exe`; a principal aponta para `1.0.36`.
+- **W3 — `site/downloads/` no git:** 28 instaladores (~94 MB cada) + `.blockmap` versionados e publicados a cada deploy. Avaliar publicar só a versão atual.
+- **W4 — Promessa da Store exagerada:** a home diz "Microsoft Store inteira dentro do PRISMA e um ambiente virtual próprio para instalar apps: tudo fica dentro do PRISMA, nada é instalado no Windows". Hoje apps da MS Store são só página/atalho e portáteis rodam no Windows (S4). Reescrever após a decisão Sandboxie; enquanto isso, não ampliar a promessa.
+- **W5 — Sem preço/contato/reembolso/termos/privacidade** no site. Não inventar: usar `[PREÇO]` e `[CONTATO]` até o proprietário fornecer.
+- **W6 — Não testado em navegador:** links locais conferidos por existência de arquivo (nenhum quebrado), mas console, botões e layout celular/PC ainda sem teste manual. Existe uma media query de 760px em `site/styles.css`.
+- **W7 — `runtime-config.js` commitado** com `PRISMA_API_BASE_URL=""` e URL Kiwify; o deploy sobrescreve a partir das variáveis, mas os fallbacks hardcoded no JS (S6) precisam de limpeza.
+
+### App
+
+- **A1 — Sem auto-atualização:** não há `electron-updater`; `latest.yml` é gerado mas o app não verifica. Atualizar = baixar novo instalador manualmente (como o site faz).
+- **A2 — Instalar/atualizar/desinstalar não testados** em Windows 10/11 nesta revisão (máquina atual: Windows build 26300). Dúvida aberta: `userData` (configurações, `Prisma/VM`, downloads) provavelmente permanece após desinstalar — decidir comportamento.
+- **A3 — Mensagens offline:** erros de Ollama são razoáveis no `main` ("não respondeu", "modelo não instalado"); faltam revisão completa sem internet/sem Ollama e o erro de Voice (S7), além de mensagens da Store sem WinGet/rede.
+- **A4 — Saudação da IA promete demais:** "analisar arquivos e controlar os aplicativos internos autorizados" — o modelo é só texto; o controle é por palavras-chave no renderer (S2).
+- **A5 — Preço/assinatura divergentes do plano:** app mostra "R$ 49,90/mês" e "assinatura" fixa no código (`renderer.js`), enquanto o plano é pagamento **único** via Mercado Pago. Checkout Kiwify hardcoded no app.
+
+### Servidor/pagamento
+
+- **P1 — Kiwify em todo lugar:** webhook `/v1/webhooks/kiwify`, token `KIWIFY_WEBHOOK_TOKEN`, checkout `pay.kiwify.com.br/4trbZsQ`, botão no app, páginas do site, `access`/`premium-server` scripts e `docker-compose.yml`.
+- **P2 — Licença desacoplada da conta:** compra gera licença por e-mail/pedido, não por `user_id`. O fluxo novo (pagar → ativar no servidor → entrar na conta) exige vincular compra/entitlement ao usuário.
+- **P3 — Modelo de download atual ≠ plano:** hoje há instalador Premium separado protegido por ticket e licença para baixar. O plano é **um instalador só** (sem licença para baixar), com Premium verificado no servidor.
+- **P4 — Hospedagem do servidor em aberto:** hoje roda local + túnel Serveo ou Docker/Caddy em VM. Cloudflare Workers ou Supabase exigem adaptar o servidor Node/SQLite (`api/server.mjs`). Decisão na etapa de pagamento, com custos e migração.
+
+## Decisões tomadas (já no código)
+
+- Electron + site estático no GitHub Pages via Actions (artefato = pasta `site/`).
+- IA local por Ollama; chave OpenAI opcional do usuário criptografada com `safeStorage`; servidor nunca expõe chave no site.
+- Premium validado **no servidor** (processo principal chama `/v1/premium/status`); token de ativação guardado criptografado; licença guardada como hash no servidor.
+- Loja atual não instala nada no Windows: webview da Microsoft Store + atalhos + VM só de portáteis, instaladores de sistema recusados.
+- Navegador interno bloqueia downloads executáveis; Terminal só por lista fixa; Explorador só em pastas autorizadas.
+- Testes com `node --test` (desktop + API) a cada mudança relevante.
+
+## Decisões pendentes do proprietário
+
+- **D1 — Voice:** hoje é grátis. O plano coloca Voice no Premium. Confirmar se pode sair do grátis ou se continua grátis com extras Premium.
+- **D2 — Sandboxie × VM atual:** hoje instalar portátil na VM é grátis. Se a Store com Sandboxie for Premium, definir se a VM atual continua grátis, quantas caixas no grátis (0 ou 1) e no Premium. Não tirar recurso do grátis sem perguntar.
+- **D3 — Módulos Premium atuais** (Center, Manager, etc.): manter como estão na etapa de planos?
+- **D4 — Preço e contato:** valores de `R$ [PREÇO]` e `[CONTATO]` antes de publicar qualquer preço/página legal.
+- **D5 — Servidor do Mercado Pago:** manter o Node atual hospedado ou migrar (Cloudflare Workers/Supabase)? Decidir na etapa 6 com proposta comparada.
+- **D6 — "Temas" e "acesso antecipado"** (Premium): definir o que são antes de anunciar.
+- **Interpretação assumida (etapa 2):** "página principal na raiz, só o nome PRISMA, sem mudar a URL" = manter a mesma URL publicada (`site/index.html` como raiz) e deixar título/marca apenas "PRISMA". Confirmar se é isso mesmo.
+
+## Regras de trabalho
+
+- Listar problemas e plano, e esperar aprovação antes de executar.
+- Uma etapa por vez: dizer o que mudou e como testar, e esperar.
+- Commit antes de cada mudança grande.
+- Não apagar o que funciona, não inventar dados (preço, contato, links, recursos) e não dizer que testou o que não testou.
+- Atualizar este `AGENTS.md` ao fim de cada etapa. Nunca colocar chaves/senhas nele.
+
+## Plano por etapas (um passo por vez, com aprovação)
+
+- **Etapa 0 — Revisão e plano (esta):** leitura do projeto, este `AGENTS.md`, lista de problemas e plano. Nenhuma alteração de código.
+- **Etapa 1 — Segurança:** varredura completa de segredos (git + instalador), confirmar raízes autorizadas, exigir confirmação para IA executar/abrir apps externos e para apagar arquivos (incl. fim da concessão automática S1 e do gatilho automático S2), erro claro na Voice (S7), decidir sobre código WinGet não exposto (S5). Testes: `npm run test:desktop` e `test:api` + teste manual dos fluxos alterados.
+- **Etapa 2 — Site:** raiz/título só PRISMA sem mudar a URL; testar links, botões e console; ajustar celular/PC; descrever só o que funciona (promessa da Store conforme Etapa 4); preço/contato/reembolso/termos/privacidade com os dados reais do proprietário; corrigir link `instalar.html` (W2) e avaliar downloads versionados (W3).
+- **Etapa 3 — App:** instalar, atualizar e desinstalar no Windows 10 e 11; conferir AI, Explorador, Studio, Store e Voice; mensagens claras sem internet ou sem Ollama; decidir permanência de `userData` ao desinstalar (A2).
+- **Etapa 4 — Sandboxie na Store:** primeiro conferir documentação oficial e licença comercial do Sandboxie-Plus; protótipo simples — usuário escolhe `.exe`/`.msi`, PRISMA detecta o `Start.exe` (não acompanha o binário; se faltar, mostra o link oficial), instala/abre na caixa `PRISMA` (`Start.exe /box:PRISMA`), encerra e apaga a caixa; se falhar, **nunca** roda fora da caixa. Testar com instalador inofensivo de teste.
+- **Etapa 5 — Planos:** matriz final Grátis (chat IA, Explorador, Studio básico) × Premium (instalador na Store, várias caixas, Voice*, temas, acesso antecipado) conforme D1–D3/D6; atualizar site e app sem anunciar o que não funciona.
+- **Etapa 6 — Mercado Pago:** preço único R$ `[PREÇO]` (Pix e cartão); fluxo criar conta → pagar → webhook validado (assinatura oficial) → servidor ativa → entrar na conta no app; chave secreta e verificação Premium só no servidor; "Verificar minha compra"; pendente/recusado/reembolsado; testar em ambiente de teste; manter quem já comprou na Kiwify (licenças/entitlements migrados ou honrados); só então desligar a Kiwify (links, variáveis, webhook).
