@@ -150,22 +150,15 @@ test("searches the Microsoft Store source through WinGet after verifying its off
   manager.close();
 });
 
-test("builds exact install, update, and removal commands for the selected source", () => {
+test("does not expose install, update or removal operations", () => {
+  // A Loja do PRISMA é somente dentro do PRISMA: o gerenciador mantém apenas
+  // busca/detalhes (somente leitura) e abrir apps já presentes no sistema.
   const manager = Object.create(WindowsAppManager.prototype);
-  assert.deepEqual(manager.createOperationArgs("install", "9N1234567890", "msstore"), [
-    "install",
-    "--id",
-    "9N1234567890",
-    "--exact",
-    "--source",
-    "msstore",
-    "--disable-interactivity",
-    "--accept-source-agreements",
-    "--accept-package-agreements"
-  ]);
-  assert.equal(manager.createOperationArgs("update", "9N1234567890", "msstore")[5], "msstore");
-  assert.equal(manager.createOperationArgs("uninstall", "9N1234567890", "msstore")[5], "msstore");
-  assert.throws(() => manager.createOperationArgs("install", "9N1234567890", "untrusted"));
+  assert.equal(manager.startInstall, undefined);
+  assert.equal(manager.startUpdate, undefined);
+  assert.equal(manager.startUninstall, undefined);
+  assert.equal(manager.startOperation, undefined);
+  assert.equal(manager.createOperationArgs, undefined);
 });
 
 test("parses WinGet search output with CRLF and single-space column gaps", () => {

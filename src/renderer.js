@@ -368,7 +368,10 @@ function renderPremiumWorkspace(root) {
         remove.className = "secondary-button";
         remove.textContent = "Excluir";
         remove.disabled = data.items.length <= 1;
-        remove.addEventListener("click", async () => { await prisma.deleteWorkspace(workspace.id); load(); });
+        remove.addEventListener("click", async () => {
+          if (!window.confirm(`Excluir a área de trabalho "${workspace.name}"? Isto não apaga arquivos.`)) return;
+          await prisma.deleteWorkspace(workspace.id); load();
+        });
         actions.append(select, remove);
         card.append(actions);
         listRoot.append(card);
@@ -1903,7 +1906,12 @@ async function openExternalApp(app) {
     try {
       await prisma.openPcApp(app.id);
     } catch (error) {
-      if (error.message !== "CONFIRMATION_REQUIRED") throw error;
+      if (!String(error.message || "").includes("CONFIRMATION_REQUIRED")) throw error;
+      // A permissão nunca é concedida sozinha: pede confirmação explícita.
+      if (!window.confirm(`Abrir "${app.name}" no Windows? O PRISMA vai executar esse aplicativo fora do ambiente dele. Só confirme se você reconhece o app.`)) {
+        openSidePanel("PRISMA PC CONNECT", `<div class="permission-card"><strong>Abertura cancelada</strong><small>Nenhuma permissão foi salva e o aplicativo não foi aberto.</small></div>`);
+        return;
+      }
       await prisma.setPcPermission(app.id, true);
       await prisma.openPcApp(app.id);
     }
@@ -1913,22 +1921,51 @@ async function openExternalApp(app) {
   }
 }
 
-function executeVoiceIntent(text) {
-  const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
-  if (normalized.includes("explorador") || normalized.includes("arquivos")) openApp("files");
-  else if (normalized.includes("studio")) openApp("studio");
-  else if (normalized.includes("navegador") || normalized.includes("browser")) openApp("browser");
-  else if (normalized.includes("configur")) openApp("settings");
-  else if (normalized.includes("terminal")) openApp("terminal");
-  else if (normalized.includes("galeria")) openApp("gallery");
-  else if (normalized.includes("minimize todas") || normalized.includes("minimizar todas")) {
-    for (const [, info] of windows) info.element.classList.add("minimized");
-  } else if (normalized.includes("area de trabalho") || normalized.includes("área de trabalho")) {
-    for (const [, info] of windows) info.element.classList.add("minimized");
-  } else if (normalized.includes("abra o ")) {
-    const term = normalized.replace("abra o ", "").trim();
-    $$(".external-apps button").find((button) => button.textContent.toLocaleLowerCase("pt-BR").includes(term))?.click();
+let pendingIntentAction = null;
+
+function detectVoiceIntent(text) {
+  const normalized = String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  if (normalized.includes("explorador") || normalized.includes("arquivos")) return { kind: "app", appId: "files", label: "Abrir o Explorador" };
+  if (normalized.includes("studio")) return { kind: "app", appId: "studio", label: "Abrir o Studio" };
+  if (normalized.includes("navegador") || normalized.includes("browser")) return { kind: "app", appId: "browser", label: "Abrir o Navegador" };
+  if (normalized.includes("configur")) return { kind: "app", appId: "settings", label: "Abrir as Configurações" };
+  if (normalized.includes("terminal")) return { kind: "app", appId: "terminal", label: "Abrir o Terminal" };
+  if (normalized.includes("galeria")) return { kind: "app", appId: "gallery", label: "Abrir a Galeria" };
+  if (normalized.includes("minimize todas") || normalized.includes("minimizar todas") || normalized.includes("area de trabalho")) {
+    return { kind: "minimize", label: "Minimizar todas as janelas" };
   }
+  if (normalized.includes("abra o ")) {
+    const term = normalized.replace("abra o ", "").trim();
+    if (term) return { kind: "external", term, label: `Abrir "${term}" no Windows` };
+  }
+  return null;
+}
+
+// A IA nunca executa sozinha: detecta a intenção e pede confirmação explícita.
+// Retorna true se encontrou uma intenção (e mostrou o painel de confirmação).
+function executeVoiceIntent(text, panelTitle = "Confirmar ação da IA") {
+  const intent = detectVoiceIntent(text);
+  if (!intent) return false;
+  pendingIntentAction = () => {
+    if (intent.kind === "app") openApp(intent.appId);
+    else if (intent.kind === "minimize") {
+      for (const [, info] of windows) info.element.classList.add("minimized");
+    } else if (intent.kind === "external") {
+      $$(".external-apps button").find((button) => button.textContent.toLocaleLowerCase("pt-BR").includes(intent.term))?.click();
+    }
+  };
+  openSidePanel(panelTitle, `<div class="permission-card"><strong>${escapeHtml(intent.label)}?</strong><small>O PRISMA identificou esta ação no seu texto: "${escapeHtml(String(text).slice(0, 120))}". Nada é executado até você confirmar.</small></div><div class="permission-actions"><button class="primary-button" id="intent-confirm" type="button">Confirmar e executar</button><button class="secondary-button" id="intent-cancel" type="button">Cancelar</button></div>`);
+  $("#intent-confirm")?.addEventListener("click", () => {
+    const action = pendingIntentAction;
+    pendingIntentAction = null;
+    sidePanel.classList.remove("open");
+    action?.();
+  });
+  $("#intent-cancel")?.addEventListener("click", () => {
+    pendingIntentAction = null;
+    openSidePanel(panelTitle, `<div class="permission-card"><strong>Ação cancelada</strong><small>Nada foi executado.</small></div>`);
+  });
+  return true;
 }
 
 let recognition;
@@ -1951,18 +1988,38 @@ voiceButton.addEventListener("click", async () => {
   recognition.interimResults = true;
   recognition.onstart = () => voiceButton.classList.add("listening");
   recognition.onend = () => voiceButton.classList.remove("listening");
+  recognition.onerror = (event) => {
+    voiceButton.classList.remove("listening");
+    const messages = {
+      "not-allowed": "O microfone foi bloqueado. Libere o acesso ao microfone e tente de novo.",
+      "service-not-allowed": "O reconhecimento de voz não foi permitido neste computador.",
+      "audio-capture": "Nenhum microfone foi encontrado. Conecte um microfone e tente de novo.",
+      network: "O reconhecimento de voz precisa de internet. Verifique sua conexão ou use o chat por texto.",
+      "no-speech": "Não ouvi nada. Fale perto do microfone e tente de novo.",
+      aborted: "A escuta de voz foi cancelada."
+    };
+    const text = messages[event.error] || `Reconhecimento de voz falhou (${event.error || "erro desconhecido"}). Use o chat por texto.`;
+    openSidePanel("PRISMA VOICE", `<div class="permission-card"><strong>Voz indisponível</strong><small>${escapeHtml(text)}</small></div>`);
+  };
   recognition.onresult = (event) => {
     const text = [...event.results].map((result) => result[0].transcript).join("");
     if (event.results[event.results.length - 1].isFinal) {
       openApp("ai");
-      executeVoiceIntent(text);
-      openSidePanel("PRISMA VOICE", `<div class="permission-card"><strong>Transcrição</strong><small>${escapeHtml(text)}</small></div>`);
+      const intentHandled = executeVoiceIntent(text, "PRISMA VOICE");
+      if (!intentHandled) {
+        openSidePanel("PRISMA VOICE", `<div class="permission-card"><strong>Transcrição</strong><small>${escapeHtml(text)}</small></div>`);
+      }
       const utterance = new SpeechSynthesisUtterance(`Entendi: ${text}`);
       utterance.lang = "pt-BR";
       speechSynthesis.speak(utterance);
     }
   };
-  recognition.start();
+  try {
+    recognition.start();
+  } catch (error) {
+    voiceButton.classList.remove("listening");
+    openSidePanel("PRISMA VOICE", `<div class="permission-card"><strong>Não foi possível iniciar a voz</strong><small>${escapeHtml(error.message)}. Use o chat por texto.</small></div>`);
+  }
 });
 
 function updateClock() {

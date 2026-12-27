@@ -456,6 +456,9 @@ class WindowsAppManager {
     `).all();
   }
 
+  // Somente leitura (histórico legado). Instalar/atualizar/desinstalar pelo
+  // PRISMA não existe mais neste gerenciador: a Loja não chama o instalador
+  // do Windows. Ver tests: "does not expose install, update or removal".
   listOperations() {
     return this.database.prepare(`
       SELECT id, package_id AS packageId, action, state, progress, message,
@@ -466,44 +469,8 @@ class WindowsAppManager {
     `).all();
   }
 
-  async startInstall(details) {
-    const packageId = validatePackageId(details?.packageId);
-    const source = validatePackageSource(details?.source);
-    const trustedDetails = await this.details({ packageId, source });
-    if (trustedDetails.publisher !== String(details.publisher || "")) {
-      throw new Error("O publicador do pacote mudou desde a confirmação. Revise os detalhes e tente novamente.");
-    }
-    this.upsertApp(trustedDetails, "installing");
-    return this.startOperation("install", trustedDetails);
-  }
 
-  async startUpdate(value) {
-    const packageId = validatePackageId(typeof value === "object" ? value?.packageId : value);
-    const source = validatePackageSource(typeof value === "object" ? value?.source : PACKAGE_SOURCE);
-    const current = this.getManagedApp(packageId, source);
-    if (!current || current.state !== "installed") {
-      throw new Error("Este pacote não está registrado como instalado pelo PRISMA.");
-    }
-    const details = await this.details({ packageId, source });
-    this.upsertApp(details, "updating");
-    return this.startOperation("update", details);
-  }
 
-  startUninstall(value) {
-    const packageId = validatePackageId(typeof value === "object" ? value?.packageId : value);
-    const source = validatePackageSource(typeof value === "object" ? value?.source : PACKAGE_SOURCE);
-    const current = this.getManagedApp(packageId, source);
-    if (!current || current.state !== "installed") {
-      throw new Error("Este pacote não está registrado como instalado pelo PRISMA.");
-    }
-    this.upsertApp(current, "uninstalling");
-    return this.verifyPackageSource(source)
-      .then(() => this.startOperation("uninstall", current))
-      .catch((error) => {
-        this.setAppState(packageId, source, "failed", error.message);
-        throw error;
-      });
-  }
 
   async verifyPackageSource(sourceValue = PACKAGE_SOURCE) {
     const sourceName = validatePackageSource(sourceValue);
@@ -526,15 +493,6 @@ class WindowsAppManager {
     return source;
   }
 
-  cancelOperation(operationId) {
-    const operation = this.activeOperations.get(String(operationId || ""));
-    if (!operation) throw new Error("A operação não está ativa.");
-    operation.cancelRequested = true;
-    if (!operation.child.kill()) {
-      throw new Error("O WinGet não conseguiu cancelar a operação.");
-    }
-    return true;
-  }
 
   async runWinget(args) {
     return new Promise((resolve, reject) => {
@@ -573,141 +531,11 @@ class WindowsAppManager {
     });
   }
 
-  startOperation(action, appDetails) {
-    const packageId = validatePackageId(appDetails.packageId);
-    const source = validatePackageSource(appDetails.source);
-    const duplicate = [...this.activeOperations.values()].find(
-      (entry) => entry.packageId === packageId && entry.source === source
-    );
-    if (duplicate) throw new Error("Já existe uma operação ativa para este aplicativo.");
 
-    const operationId = randomUUID();
-    const args = this.createOperationArgs(action, packageId, source);
-    const startedAt = new Date().toISOString();
-    let child;
-    try {
-      child = this.spawnProcess("winget.exe", args, {
-        shell: false,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, NO_COLOR: "1" }
-      });
-    } catch (error) {
-      this.setAppState(packageId, source, "failed", error.message);
-      throw new Error(`Não foi possível iniciar o WinGet: ${error.message}`);
-    }
 
-    const operation = {
-      id: operationId,
-      packageId,
-      source,
-      action,
-      child,
-      output: "",
-      cancelRequested: false
-    };
-    this.activeOperations.set(operationId, operation);
-    this.database.prepare(`
-      INSERT INTO app_operations (id, package_id, source, action, state, progress, message, started_at)
-      VALUES (?, ?, ?, ?, 'running', 0, 'Iniciando WinGet...', ?)
-    `).run(operationId, packageId, source, action, startedAt);
-    this.emitOperation(operation, "running", 0, "Iniciando WinGet...");
 
-    const appendOutput = (chunk) => {
-      operation.output = `${operation.output}${chunk.toString()}`.slice(-OUTPUT_LIMIT);
-      const progress = parseProgress(operation.output);
-      const message = cleanCommandOutput(operation.output).trim().split("\n").filter(Boolean).slice(-1)[0] || "Processando...";
-      this.emitOperation(operation, "running", progress, message.slice(0, 500));
-    };
-    child.stdout.on("data", appendOutput);
-    child.stderr.on("data", appendOutput);
-    child.once("error", (error) => {
-      void this.finishOperation(operation, null, error);
-    });
-    child.once("close", (code) => {
-      void this.finishOperation(operation, code, null);
-    });
-    return { id: operationId, packageId, source, action, state: "running" };
-  }
 
-  createOperationArgs(action, packageId, sourceValue = PACKAGE_SOURCE) {
-    const source = validatePackageSource(sourceValue);
-    const baseArgs = [
-      "--id",
-      packageId,
-      "--exact",
-      "--source",
-      source,
-      "--disable-interactivity"
-    ];
-    if (action === "install") {
-      return [
-        "install",
-        ...baseArgs,
-        "--accept-source-agreements",
-        "--accept-package-agreements"
-      ];
-    }
-    if (action === "update") return ["upgrade", ...baseArgs];
-    if (action === "uninstall") return ["uninstall", ...baseArgs];
-    throw new Error("Ação do WinGet não permitida.");
-  }
-
-  async finishOperation(operation, exitCode, processError) {
-    if (this.closed || !this.activeOperations.has(operation.id)) return;
-    this.activeOperations.delete(operation.id);
-    let state = "failed";
-    let message = processError?.message || "";
-    let progress = parseProgress(operation.output);
-    try {
-      if (operation.cancelRequested) {
-        state = "cancelled";
-        message = "Operação cancelada pelo usuário.";
-        this.setAppState(operation.packageId, operation.source, "failed", message);
-      } else if (processError) {
-        this.setAppState(operation.packageId, operation.source, "failed", message);
-      } else if (exitCode !== 0) {
-        message = `O WinGet encerrou com código ${exitCode}.`;
-        this.setAppState(operation.packageId, operation.source, "failed", message);
-      } else {
-        const installedApp = await this.verifyPackageInstalled(operation.packageId, operation.source);
-        if (this.closed) return;
-        const targetState = operation.action === "uninstall" ? "uninstalled" : "installed";
-        if (operation.action === "uninstall" ? installedApp : !installedApp) {
-          message = operation.action === "uninstall"
-            ? "O WinGet terminou, mas o pacote ainda aparece instalado."
-            : "O WinGet terminou, mas não foi possível confirmar a instalação no Windows.";
-          this.setAppState(operation.packageId, operation.source, "failed", message);
-        } else {
-          state = "completed";
-          progress = 100;
-          message = operation.action === "uninstall"
-            ? "Desinstalação confirmada pelo WinGet."
-            : "Instalação confirmada pelo WinGet.";
-          this.setAppState(operation.packageId, operation.source, targetState, "", installedApp?.version || "");
-        }
-      }
-    } catch (error) {
-      if (this.closed) return;
-      message = `Não foi possível confirmar o estado final: ${error.message}`;
-      this.setAppState(operation.packageId, operation.source, "failed", message);
-    }
-
-    const finishedAt = new Date().toISOString();
-    this.database.prepare(`
-      UPDATE app_operations
-      SET state = ?, progress = ?, message = ?, finished_at = ?
-      WHERE id = ?
-    `).run(state, progress, message, finishedAt, operation.id);
-    this.emitOperation(operation, state, progress, message);
-    this.onEvent({
-      type: "library-changed",
-      operationId: operation.id,
-      packageId: operation.packageId,
-      source: operation.source
-    });
-  }
-
+  // Somente leitura: confere se um pacote consta como instalado no WinGet.
   async verifyPackageInstalled(packageId, sourceValue = PACKAGE_SOURCE) {
     const source = validatePackageSource(sourceValue);
     let output;
@@ -791,25 +619,6 @@ class WindowsAppManager {
     `).get(packageId, source);
   }
 
-  emitOperation(operation, state, progress, message) {
-    this.database.prepare(`
-      UPDATE app_operations
-      SET state = ?, progress = ?, message = ?
-      WHERE id = ?
-    `).run(state, progress, String(message || "").slice(0, 500), operation.id);
-    this.onEvent({
-      type: "operation",
-      operation: {
-        id: operation.id,
-        packageId: operation.packageId,
-        source: operation.source,
-        action: operation.action,
-        state,
-        progress,
-        message: String(message || "").slice(0, 500)
-      }
-    });
-  }
 }
 
 module.exports = {

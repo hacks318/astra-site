@@ -1284,6 +1284,7 @@ ipcMain.handle("premium:explorer:list", async (event, input) => {
   if (!isPathInsideAnyRoot(directory, roots)) {
     throw new Error("Este diretório não foi autorizado para o Prisma Explorer.");
   }
+  await assertPathInsideRoots(directory, roots);
   const entries = await fs.promises.readdir(directory, { withFileTypes: true });
   return entries
     .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
@@ -2057,6 +2058,33 @@ function isAuthorizedPrismaRoot(target) {
   return getAuthorizedPrismaRoots().includes(path.resolve(target));
 }
 
+// Resolve junctions/symlinks do caminho mais próximo já existente, para que um
+// atalho criado dentro de uma raiz autorizada não escape para fora dela.
+async function resolveRealPath(candidatePath) {
+  let current = path.resolve(candidatePath);
+  const suffix = [];
+  for (;;) {
+    try {
+      const real = await fs.promises.realpath(current);
+      return suffix.length ? path.join(real, ...suffix.reverse()) : real;
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return path.resolve(candidatePath);
+      suffix.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+async function assertPathInsideRoots(targetPath, roots) {
+  const realTarget = await resolveRealPath(targetPath);
+  for (const root of roots) {
+    const realRoot = await resolveRealPath(root);
+    if (realTarget === realRoot || realTarget.startsWith(`${realRoot}${path.sep}`)) return realTarget;
+  }
+  throw new Error("Este diretório não foi autorizado.");
+}
+
 function discoverWindowsApps() {
   return new Promise((resolve, reject) => {
     const script = [
@@ -2294,6 +2322,7 @@ ipcMain.handle("filesystem:list", async (event, input) => {
   if (!isAuthorizedPrismaPath(resolved)) {
     throw new Error("Este diretório não foi autorizado.");
   }
+  await assertPathInsideRoots(resolved, getAuthorizedPrismaRoots());
   const entries = await fs.promises.readdir(resolved, { withFileTypes: true });
   return entries
     .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
@@ -2316,6 +2345,7 @@ ipcMain.handle("filesystem:action", async (event, input) => {
   const target = path.resolve(String(input.path || ""));
   if (!target) throw new Error("Informe um caminho válido.");
   if (!isAuthorizedPrismaPath(target)) throw new Error("Este diretório não foi autorizado.");
+  await assertPathInsideRoots(target, getAuthorizedPrismaRoots());
   if (action === "create-folder") {
     await fs.promises.mkdir(target, { recursive: false });
     return { path: target };
@@ -2325,6 +2355,7 @@ ipcMain.handle("filesystem:action", async (event, input) => {
     return { path: target };
   }
   if (action === "rename") {
+    if (input.confirmed !== true) throw new Error("CONFIRMATION_REQUIRED");
     if (isAuthorizedPrismaRoot(target)) {
       throw new Error("Não é permitido renomear a pasta principal autorizada.");
     }
@@ -2334,11 +2365,13 @@ ipcMain.handle("filesystem:action", async (event, input) => {
     if (!isAuthorizedPrismaPath(destination) || isAuthorizedPrismaRoot(destination)) {
       throw new Error("O destino não foi autorizado.");
     }
+    await assertPathInsideRoots(destination, getAuthorizedPrismaRoots());
     if (destination === target) throw new Error("O destino é o mesmo caminho atual.");
     await fs.promises.rename(target, destination);
     return { path: destination };
   }
   if (action === "delete") {
+    if (input.confirmed !== true) throw new Error("CONFIRMATION_REQUIRED");
     if (isAuthorizedPrismaRoot(target)) {
       throw new Error("Não é permitido apagar a pasta principal autorizada.");
     }
