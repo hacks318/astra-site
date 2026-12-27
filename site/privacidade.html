@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Política de privacidade do PRISMA." />
+    <meta name="theme-color" content="#080b18" />
+    <title>Privacidade — PRISMA</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./premium.css" />
+  </head>
+  <body>
+    <div class="tech-bg" aria-hidden="true">
+      <canvas id="tech-bg-canvas"></canvas>
+      <span class="tech-orb tech-orb-violet"></span>
+      <span class="tech-orb tech-orb-cyan"></span>
+    </div>
+    <header class="topbar">
+      <a class="brand" href="./index.html" aria-label="Voltar ao site PRISMA"><span class="brand-mark">P</span><span>PRISMA</span></a>
+      <nav aria-label="Navegação principal">
+        <a href="./index.html">Início</a>
+        <a href="./premium.html">Premium</a>
+        <a href="./termos.html">Termos</a>
+      </nav>
+    </header>
+    <main class="premium-main">
+      <p class="eyebrow"><span class="live-dot"></span>PRISMA</p>
+      <h1>Privacidade</h1>
+      <p class="premium-description">Última atualização: 27 de dezembro de 2026. Contato para dúvidas e direitos: [CONTATO].</p>
+
+      <section class="premium-card">
+        <h2>Dados da conta</h2>
+        <p class="premium-help">Quando você cria uma conta, guardamos seu e-mail e a senha apenas como hash (nunca em texto claro), além das sessões de login também com hash. Conversas salvas ficam vinculadas à sua conta no servidor para você retomá-las; no modo visitante, nada é enviado para uma conta.</p>
+        <h2>IA local e chave própria</h2>
+        <p class="premium-help">Por padrão, o chat usa o Ollama rodando no seu computador. Se você configurar um provedor compatível com OpenAI com sua própria chave, ela fica guardada criptografada neste computador (Windows) e nunca é publicada no site nem compartilhada com outros usuários.</p>
+        <h2>Pagamentos e licenças</h2>
+        <p class="premium-help">Os dados do cartão são processados pela plataforma de pagamento (checkout oficial); o PRISMA não recebe nem guarda números de cartão. Guardamos apenas o registro da compra aprovada, o e-mail e o código da licença como hash, para ativar e verificar o Premium no servidor.</p>
+        <h2>Este site</h2>
+        <p class="premium-help">Site estático no GitHub Pages, sem anúncios e sem ferramentas de rastreamento de terceiros adicionadas pelo PRISMA. O navegador pode guardar itens locais do próprio site (por exemplo, estado da ativação Premium) no seu dispositivo.</p>
+        <h2>Seus direitos</h2>
+        <p class="premium-help">Pelo contato [CONTATO], você pode pedir acesso, correção ou exclusão dos dados da sua conta, observadas as obrigações legais de guarda de registros de compra. Apagar a conta remove as conversas vinculadas; registros de pagamento podem ser mantidos pelo prazo legal.</p>
+      </section>
+    </main>
+    <footer class="footer"><a class="brand footer-brand" href="./index.html"><span class="brand-mark">P</span><span>PRISMA</span></a><nav class="footer-nav" aria-label="Links legais"><a href="./index.html">Início</a><a href="./premium.html">Premium</a><a href="./termos.html">Termos</a><a href="./privacidade.html">Privacidade</a></nav><p>Um novo ecossistema para tecnologia.</p><span>© <span id="year"></span> PRISMA</span></footer>
+    <script src="./site.js" defer></script>
+  </body>
+</html>

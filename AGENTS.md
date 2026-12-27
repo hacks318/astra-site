@@ -77,7 +77,7 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 2. **Site:** título/marca só "PRISMA" na página principal sem mudar a URL; preço, contato `[CONTATO]`, reembolso, termos e privacidade; promessa da Store reescrita para só o que funciona; teste de links/botões/console e responsivo celular/PC.
 3. **App:** teste manual instalar/atualizar/desinstalar em Windows 10 e 11; mensagens claras sem internet ou sem Ollama em AI, Explorador, Studio, Store e Voice.
 4. **Instalador na Store com Sandboxie-Plus:** hoje não existe (`Start.exe`/`/box:` não aparecem no código). Decidir via documentação oficial e licença comercial; protótipo simples que roda na caixa e nunca fora dela em caso de falha.
-5. **Planos:** formalizar matriz Grátis × Premium (ver decisões pendentes). Voz hoje é grátis; o plano coloca Voice no Premium — **não remover do grátis sem aprovação**.
+5. **Planos (escopo atualizado pelo proprietário em 27/12/2026):** Grátis = chat com IA, Explorador e Studio básico. Premium = instalador na PRISMA Store e várias caixas com backup/restauração; Voice com comandos de voz; IA que analisa a pasta autorizada e ajuda no código; Automações com confirmação; Histórico de conversas e perfis de IA; Temas e painéis personalizáveis; Sincronização entre PCs com limite de uso; Modo jogo; Acesso antecipado. Estado real de cada item está no Plano por etapas (Etapa 5). **Não remover recurso do grátis sem aprovação** (D1).
 6. **Pagamento Mercado Pago:** criar conta → pagar (Pix/cartão, único, R$ `[PREÇO]`) → webhook validado → servidor ativa → entrar na conta no app. Hoje é Kiwify + licença avulsa + instalador Premium separado. Chave secreta e verificação Premium só no servidor. "Verificar minha compra"; tratar pendente/recusado/reembolsado; testar em ambiente de teste; manter quem já comprou; só então desligar a Kiwify.
 
 ## Problemas conhecidos
@@ -95,12 +95,12 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 
 ### Site
 
-- **W1 — Raiz legada:** `index.html` da raiz tem título "Download Astra IA" e branding Astra persiste em `mobile/`, `ios/` e mensagens ("API da Astra"). A página publicada é `site/index.html`.
-- **W2 — Versão desatualizada:** `site/instalar.html` aponta para `PRISMA-Setup-1.0.33.exe`; a principal aponta para `1.0.36`.
-- **W3 — `site/downloads/` no git:** 28 instaladores (~94 MB cada) + `.blockmap` versionados e publicados a cada deploy. Avaliar publicar só a versão atual.
-- **W4 — Promessa da Store exagerada:** a home diz "Microsoft Store inteira dentro do PRISMA e um ambiente virtual próprio para instalar apps: tudo fica dentro do PRISMA, nada é instalado no Windows". Hoje apps da MS Store são só página/atalho e portáteis rodam no Windows (S4). Reescrever após a decisão Sandboxie; enquanto isso, não ampliar a promessa.
-- **W5 — Sem preço/contato/reembolso/termos/privacidade** no site. Não inventar: usar `[PREÇO]` e `[CONTATO]` até o proprietário fornecer.
-- **W6 — Não testado em navegador:** links locais conferidos por existência de arquivo (nenhum quebrado), mas console, botões e layout celular/PC ainda sem teste manual. Existe uma media query de 760px em `site/styles.css`.
+- **W1 — Raiz legada (RESOLVIDO na Etapa 2):** `index.html` da raiz agora tem título/texto "PRISMA"; a página publicada continua sendo `site/index.html` (mesma URL, título só PRISMA). Branding Astra persiste só em `mobile/`, `ios/` (legado, fora de escopo) e mensagens antigas ("API da Astra").
+- **W2 — Versão desatualizada (RESOLVIDO na Etapa 2):** `site/instalar.html` aponta para `PRISMA-Setup-1.0.36.exe`, igual à principal.
+- **W3 — `site/downloads/` no git (avaliado na Etapa 2 — mantido):** 28 instaladores (~94 MB cada) + `.blockmap` versionados e publicados a cada deploy. Remover agora quebraria links antigos já publicados e não apagaria o histórico; publicar só a versão atual exige mudar o processo de release/deploy — fica para decisão futura, não feito na Etapa 2.
+- **W4 — Promessa da Store exagerada (RESOLVIDO na Etapa 2):** home reescrita só com o que funciona — Microsoft Store oficial aberta dentro do PRISMA/busca/atalhos; portáteis do ambiente virtual rodam como programas comuns do Windows. Cards de IA ("análise de arquivos" removido) e Explorador (pastas autorizadas nomeadas) também corrigidos.
+- **W5 — Preço/contato/reembolso/termos/privacidade (PARCIAL na Etapa 2):** preço atual da oferta vigente exibido (R$ 49,90/mês, Kiwify) na home e em `premium.html`; criadas `site/termos.html` (com seção #reembolso) e `site/privacidade.html`, com links no rodapé. `[CONTATO]` continua placeholder — **não inventar**: proprietário precisa fornecer o contato real e revisar juridicamente os textos antes de tratar como definitivo. Modelo de pagamento pendente em D7.
+- **W6 — Teste em navegador (FEITO na Etapa 2, local):** site servido em `127.0.0.1:8931` — todas as páginas 200; 81 links locais verificados, 0 quebrados; Chrome headless sem erros JS das páginas (linhas ERROR foram do próprio Chrome/extensões); screenshots desktop 1366px e celular via CDP 390px. Correção feita: overflow horizontal do hero no celular (grid `minmax(0,1fr)`, `h1` menor; métrica final `scrollWidth=390`). Teste em aparelho celular real não feito.
 - **W7 — `runtime-config.js` commitado** com `PRISMA_API_BASE_URL=""` e URL Kiwify; o deploy sobrescreve a partir das variáveis, mas os fallbacks hardcoded no JS (S6) precisam de limpeza.
 
 ### App
@@ -120,7 +120,9 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 
 ## Estado atual (Etapas 0–1 — 27/12/2026)
 
-- Branch `main`: `d9da759` (AGENTS.md da Etapa 0) sobre `23089f0` (1.0.36), mais o commit da Etapa 1.
+- Branch `main`: `561e49d` (Etapa 1, enviado para `origin/main`) sobre `d9da759` (AGENTS.md da Etapa 0) e `23089f0` (1.0.36). Working tree limpo antes desta atualização de escopo.
+- **Etapa 0 reapresentada (27/12/2026)** com o escopo novo do proprietário (Planos expandidos; conflito de modelo de pagamento em D7). O proprietário aprovou a execução do projeto todo na sequência.
+- **Etapa 2 (Site) concluída neste commit:** raiz só "PRISMA" sem mudar a URL publicada; `instalar.html` na 1.0.36; textos da home só do que funciona; preço atual + Termos/Reembolso/Privacidade publicados com `[CONTATO]` aguardando o dado real; links/console/responsivo testados localmente (detalhe em W6). `site/downloads/` mantido (W3).
 - **Etapa 1 (Segurança) concluída neste commit**, incluindo o diff que estava não commitado, revisado e completado:
   - `src/main.js`: `rename`/`delete` exigem `confirmed === true`; `assertPathInsideRoots` (`realpath`) em `filesystem:list/action` e `premium:explorer:list`.
   - `src/renderer.js`: confirmação em `openExternalApp` (+ fix `includes` no erro do IPC); detecção de intenção da IA/Voice com painel de confirmação (nada automático); `recognition.onerror` + `try/catch` no `start()`; confirmação ao excluir área de trabalho.
@@ -139,12 +141,14 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 
 ## Decisões pendentes do proprietário
 
-- **D1 — Voice:** hoje é grátis. O plano coloca Voice no Premium. Confirmar se pode sair do grátis ou se continua grátis com extras Premium.
-- **D2 — Sandboxie × VM atual:** hoje instalar portátil na VM é grátis. Se a Store com Sandboxie for Premium, definir se a VM atual continua grátis, quantas caixas no grátis (0 ou 1) e no Premium. Não tirar recurso do grátis sem perguntar.
+- **D1 — Voice:** hoje é grátis (existe, pt-BR). O plano novo lista Voice no Premium. Confirmar explicitamente se sai do grátis ou continua grátis com extras Premium — não remover sem essa confirmação.
+- **D2 — Sandboxie × VM atual/caixas:** hoje instalar portátil na VM é grátis. O plano novo põe "várias caixas com backup e restauração" no Premium. Definir: VM atual continua grátis? Caixas no grátis (0 ou 1) e no Premium (ilimitadas?)?
 - **D3 — Módulos Premium atuais** (Center, Manager, etc.): manter como estão na etapa de planos?
-- **D4 — Preço e contato:** valores de `R$ [PREÇO]` e `[CONTATO]` antes de publicar qualquer preço/página legal.
-- **D5 — Servidor do Mercado Pago:** manter o Node atual hospedado ou migrar (Cloudflare Workers/Supabase)? Decidir na etapa 6 com proposta comparada.
-- **D6 — "Temas" e "acesso antecipado"** (Premium): definir o que são antes de anunciar.
+- **D4 — Preço e contato:** valores de `R$ [PREÇO]` e `[CONTATO]` antes de publicar qualquer preço/página legal. Ver D7 (conflito de modelo).
+- **D5 — Servidor do pagamento:** manter o Node atual hospedado ou migrar (Cloudflare Workers/Supabase)? Decidir na etapa de pagamento com proposta comparada.
+- **D6 — Definições Premium:** "temas exclusivos", "painéis personalizáveis" e "acesso antecipado" — definir o que são antes de anunciar. Hoje já existem tema claro/escuro, acento, papel de parede e widgets (parcial).
+- **D7 — Modelo de pagamento/preço (CONFLITO nas instruções de 27/12/2026 — confirmar qual vale):** (a) mensagem anterior: Mercado Pago Pix/cartão, **pagamento único** `R$ [PREÇO]`, um instalador só, página "Minha conta", botão "Verificar minha compra", tratar pendente/recusado/reembolsado/**contestado**; (b) mensagem mais recente: Premium **R$ 49,90/mês** (que é o texto atual do app/Kiwify). Não implementar a troca sem o dono confirmar modelo e valor.
+- **D8 — Sincronização/custo:** recurso com custo mensal (nuvem) precisa de limite de uso definido e aviso ao proprietário **antes** de ativar qualquer cobrança/capacidade paga.
 - **Interpretação assumida (etapa 2):** "página principal na raiz, só o nome PRISMA, sem mudar a URL" = manter a mesma URL publicada (`site/index.html` como raiz) e deixar título/marca apenas "PRISMA". Confirmar se é isso mesmo.
 
 ## Regras de trabalho
@@ -162,5 +166,5 @@ powershell -ExecutionPolicy Bypass -File .\api\start-local.ps1  # API local + Ol
 - **Etapa 2 — Site:** raiz/título só PRISMA sem mudar a URL; testar links, botões e console; ajustar celular/PC; descrever só o que funciona (promessa da Store conforme Etapa 4); preço/contato/reembolso/termos/privacidade com os dados reais do proprietário; corrigir link `instalar.html` (W2) e avaliar downloads versionados (W3).
 - **Etapa 3 — App:** instalar, atualizar e desinstalar no Windows 10 e 11; conferir AI, Explorador, Studio, Store e Voice; mensagens claras sem internet ou sem Ollama; decidir permanência de `userData` ao desinstalar (A2).
 - **Etapa 4 — Sandboxie na Store:** primeiro conferir documentação oficial e licença comercial do Sandboxie-Plus; protótipo simples — usuário escolhe `.exe`/`.msi`, PRISMA detecta o `Start.exe` (não acompanha o binário; se faltar, mostra o link oficial), instala/abre na caixa `PRISMA` (`Start.exe /box:PRISMA`), encerra e apaga a caixa; se falhar, **nunca** roda fora da caixa. Testar com instalador inofensivo de teste.
-- **Etapa 5 — Planos:** matriz final Grátis (chat IA, Explorador, Studio básico) × Premium (instalador na Store, várias caixas, Voice*, temas, acesso antecipado) conforme D1–D3/D6; atualizar site e app sem anunciar o que não funciona.
-- **Etapa 6 — Mercado Pago:** preço único R$ `[PREÇO]` (Pix e cartão); fluxo criar conta → pagar → webhook validado (assinatura oficial) → servidor ativa → entrar na conta no app; chave secreta e verificação Premium só no servidor; "Verificar minha compra"; pendente/recusado/reembolsado; testar em ambiente de teste; manter quem já comprou na Kiwify (licenças/entitlements migrados ou honrados); só então desligar a Kiwify (links, variáveis, webhook).
+- **Etapa 5 — Planos (Grátis × Premium do escopo novo):** Grátis = chat com IA, Explorador, Studio básico. Premium item a item, com o estado real verificado em 27/12/2026: **já existe** Voice pt-BR (hoje grátis — D1) e Modo jogo como módulo Premium (`premium:gamemode:*`, conferir na etapa o que ele pausa de fato); **parcial** histórico de conversas (servidor `/v1/chats` por conta, não há perfis de IA), temas/painéis (tema claro/escuro, acento, papel de parede, widgets Premium — "exclusivos/personalizados" a definir em D6); **não existe** instalador na Store/Sandboxie e suas caixas/backup/restauração (Etapa 4), IA que analisa a pasta autorizada e ajuda no código, Automações com confirmação, perfis de IA personalizados e sincronização de configurações entre PCs (só chats por conta hoje; limite e custo em D8). Formalizar a matriz conforme D1–D3/D6/D8; atualizar site e app **sem anunciar o que não funciona** e sem tirar nada do grátis sem aprovação.
+- **Etapa 6 — Pagamento (modelo pendente de confirmação — D7):** se valer o modelo (a): Mercado Pago Pix/cartão, pagamento único R$ `[PREÇO]`, um instalador só (sem licença para baixar); fluxo criar conta → pagar → webhook validado (assinatura oficial) → servidor ativa → entrar na conta no app; chave secreta e verificação Premium só no servidor; botão "Verificar minha compra"; página "Minha conta" com status/data da compra; tratar pendente, recusado, reembolsado e contestado; testar em ambiente de teste; manter quem já comprou na Kiwify; só então desligar a Kiwify (links, variáveis, webhook). Se valer o modelo (b) R$ 49,90/mês, adaptar antes de implementar.
