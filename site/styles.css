@@ -2,7 +2,7 @@
   color-scheme: light;
   font-family: "Segoe UI", Arial, sans-serif;
   color: #14161a;
-  background: #e9eef5;
+  background: #eef4fc;
   --muted: #5b6270;
   --line: #e3e6eb;
   --surface: #f6f7f9;
@@ -12,8 +12,8 @@
 
 * { box-sizing: border-box; }
 html { min-width: 320px; }
-body { position: relative; isolation: isolate; min-height: 100vh; margin: 0; background: #e9eef5; color: var(--text); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-body::before { position: fixed; z-index: -1; inset: 0; pointer-events: none; background: #e9eef5 url("./tech-background.svg") center top / cover no-repeat; content: ""; }
+body { position: relative; isolation: isolate; min-height: 100vh; margin: 0; background: #eef4fc; color: var(--text); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+body::before { position: fixed; z-index: -1; inset: 0; pointer-events: none; background: #eef4fc url("./tech-background.svg") center top / cover no-repeat; content: ""; }
 a { color: inherit; }
 button { font: inherit; }
 [hidden] { display: none !important; }
