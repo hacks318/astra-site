@@ -3,99 +3,46 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="PRISMA — inteligência artificial e sistema operacional interativo para Windows." />
-    <meta name="theme-color" content="#080b18" />
-    <title>PRISMA — inteligência e tecnologia em um só ecossistema</title>
+    <meta name="description" content="PRISMA — instale para Windows 10/11 (64 bits) pelo download direto ou pelo Prompt de Comando." />
+    <meta name="theme-color" content="#ffffff" />
+    <title>PRISMA — instalar para Windows</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
     <script src="./site.js" defer></script>
   </head>
   <body>
-    <div class="tech-bg" aria-hidden="true">
-      <canvas id="tech-bg-canvas"></canvas>
-      <span class="tech-orb tech-orb-violet"></span>
-      <span class="tech-orb tech-orb-cyan"></span>
-      <span class="tech-orb tech-orb-magenta"></span>
-    </div>
     <header class="topbar">
       <a class="brand" href="#inicio" aria-label="PRISMA início"><span class="brand-mark">P</span><span>PRISMA</span></a>
       <nav aria-label="Navegação principal">
-        <a href="#prisma-os">PRISMA OS</a>
-        <a href="#recursos">Recursos</a>
         <a href="./premium.html">Premium</a>
-        <a href="./instalar.html">Instalar Premium</a>
-        <a class="nav-download nav-buy-premium" href="#premium" data-buy-premium>COMPRAR PREMIUM</a>
-        <a class="nav-download" href="./downloads/PRISMA-Setup-1.0.38.exe" download="PRISMA-Setup-1.0.38.exe">Baixar PRISMA</a>
       </nav>
     </header>
     <main id="inicio">
-      <section class="hero">
-        <div class="hero-copy">
-          <p class="eyebrow"><span class="live-dot"></span>ECOSSISTEMA PRISMA PARA WINDOWS</p>
-          <h1>Uma inteligência.<br /><span>Um novo sistema.</span></h1>
-          <p class="hero-description">Crie projetos, converse com a PRISMA AI e controle um ambiente interativo feito para computadores Windows.</p>
-          <div class="hero-actions">
-            <a class="download-button" href="./downloads/PRISMA-Setup-1.0.38.exe" download="PRISMA-Setup-1.0.38.exe">Baixar PRISMA para Windows <span>↓</span></a>
-            <a class="web-app-link" href="./chat.html">Ou abrir PRISMA OS no navegador</a>
-            <button class="buy-premium-button" type="button" data-buy-premium>COMPRAR PREMIUM</button>
-            <p class="hero-note">Instalador para Windows 10/11 · 64 bits · 1.0.38</p>
-            <form id="buyer-check-form" class="buyer-check" novalidate>
-              <label class="buyer-check-label" for="buyer-email">Já comprou o Premium?</label>
-              <input id="buyer-email" class="buyer-check-input" type="email" inputmode="email" autocomplete="email" placeholder="Seu e-mail da compra" />
-              <button class="secondary-button buyer-check-button" type="submit">Verificar minha compra</button>
-              <span id="buyer-check-status" class="buyer-check-status" role="status" aria-live="polite"></span>
-            </form>
-          </div>
-          <p class="premium-note" id="premium-note" role="status" hidden></p>
-        </div>
-        <div class="hero-art" aria-label="Visualização do PRISMA OS">
-          <div class="prisma-window-preview">
-            <div class="preview-top"><span>P</span><i></i><i></i><i></i></div>
-            <div class="preview-desktop">
-              <div class="preview-app"><b>P</b><span>PRISMA AI</span></div>
-              <div class="preview-app"><b>&lt;/&gt;</b><span>Studio</span></div>
-              <div class="preview-app"><b>▦</b><span>Arquivos</span></div>
-              <div class="preview-taskbar"><span>P</span><i></i><i></i><em>21:41</em></div>
-            </div>
-          </div>
-        </div>
+      <section class="start">
+        <h1>PRISMA</h1>
+        <p class="start-sub">Aplicativo para Windows 10/11 · 64 bits</p>
+        <a class="install-big" href="./downloads/PRISMA-Setup-1.0.38.exe" download="PRISMA-Setup-1.0.38.exe">INSTALAR PRISMA</a>
+        <button class="premium-big" type="button" data-buy-premium>PRISMA PREMIUM</button>
+        <p class="version-note">Versão 1.0.38 · Windows 10/11 · 64 bits</p>
       </section>
-      <section class="trust-row">
-        <div><span>◉</span> PRISMA VOICE</div>
-        <div><span>⌘</span> Feito para Windows</div>
-        <div><span>◇</span> IA integrada</div>
-        <div><span>▦</span> Sistema de arquivos</div>
-      </section>
-      <section class="features section-wrap" id="prisma-os">
-        <div class="section-heading"><p class="eyebrow">PRISMA OS</p><h2>Seu ambiente. Organizado.</h2><p>Uma área de trabalho funcional diretamente no navegador ou no aplicativo para Windows.</p></div>
-        <div class="feature-grid">
-          <article class="feature-card"><span class="feature-icon purple">P</span><h3>PRISMA AI</h3><p>Conversas com o Ollama rodando no seu computador e geração de códigos. Sem internet ou sem Ollama, a IA mostra um aviso claro em vez de falhar em silêncio.</p></article>
-          <article class="feature-card"><span class="feature-icon blue">▦</span><h3>Explorador</h3><p>Arquivos apenas em pastas autorizadas pelo PRISMA: Documentos, Imagens, Downloads e a pasta do PRISMA.</p></article>
-          <article class="feature-card"><span class="feature-icon pink">&lt;/&gt;</span><h3>PRISMA STUDIO</h3><p>Criação e pré-visualização controlada de projetos HTML, CSS e JavaScript.</p></article>
-          <article class="feature-card"><span class="feature-icon green">L</span><h3>PRISMA STORE</h3><p>A Microsoft Store oficial aberta dentro do PRISMA, busca de apps no catálogo e atalhos web. Apps portáteis podem ser guardados no ambiente virtual do PRISMA; eles rodam como programas comuns do Windows.</p></article>
+      <section class="cmd" id="cmd">
+        <h2>Instalar pelo CMD</h2>
+        <p class="cmd-intro">Prefere não baixar pelo botão? Abra o Prompt de Comando e use o comando abaixo.</p>
+        <div class="cmd-box">
+          <code id="cmd-command">curl -L -o "%TEMP%\PRISMA-Setup.exe" "https://hacks318.github.io/astra-site/site/downloads/PRISMA-Setup-1.0.38.exe" &amp;&amp; start "" "%TEMP%\PRISMA-Setup.exe"</code>
+          <button id="copy-cmd" class="copy-button" type="button">Copiar</button>
         </div>
-      </section>
-      <section class="section-wrap premium-info" id="premium">
-        <div class="section-heading"><p class="eyebrow">PRISMA PREMIUM</p><h2>Premium por R$ 49,90/mês.</h2><p>Libera os módulos extras do PRISMA OS (Center, Manager, Notifications, Explorer, Workspace, Capture, Clipboard, Game Mode, Security e Widgets), validados no servidor. A versão gratuita continua disponível sem licença.</p></div>
-        <p class="download-version">Compra pelo checkout oficial (<button class="buy-premium-button buy-premium-inline" type="button" data-buy-premium>COMPRAR PREMIUM</button>). Já comprou? Use “Verificar minha compra” acima ou a <a href="./premium.html">página Premium</a>.</p>
-        <p class="download-version">Contato: [CONTATO] · <a href="./termos.html">Termos de uso</a> · <a href="./termos.html#reembolso">Reembolso</a> · <a href="./privacidade.html">Privacidade</a></p>
-      </section>
-      <section class="download-panel section-wrap" id="recursos">
-        <div class="download-copy">
-          <p class="eyebrow">COMECE AGORA</p>
-          <h2>Instale o PRISMA no Windows.</h2>
-          <p>Baixe o instalador para usar o ambiente desktop e a integração com o computador. Depois de baixar, abra o arquivo e siga as etapas de instalação.</p>
-          <a class="download-button" href="./downloads/PRISMA-Setup-1.0.38.exe" download="PRISMA-Setup-1.0.38.exe">Baixar PRISMA para Windows <span>↓</span></a>
-          <p class="download-version">Versão 1.0.38 · Windows 10/11 · 64 bits · 94 MB</p>
-          <p class="download-version">Quer os módulos Premium extras, validados no servidor? <button class="buy-premium-button buy-premium-inline" type="button" data-buy-premium>COMPRAR PREMIUM</button></p>
-        </div>
-        <div class="install-steps">
-          <div><span>01</span><p>Baixe o instalador PRISMA para Windows.</p></div>
-          <div><span>02</span><p>Abra o arquivo baixado e conclua a instalação.</p></div>
-          <div><span>03</span><p>Inicie o PRISMA pelo Menu Iniciar ou atalho da área de trabalho.</p></div>
-        </div>
+        <ol class="cmd-steps">
+          <li>Abra o Prompt de Comando: tecle <strong>Win</strong>, digite <strong>cmd</strong> e pressione <strong>Enter</strong>.</li>
+          <li>Cole o comando acima e pressione <strong>Enter</strong>.</li>
+          <li>O instalador do PRISMA abre; siga as etapas para concluir.</li>
+        </ol>
       </section>
     </main>
-    <footer class="footer"><a class="brand footer-brand" href="#inicio"><span class="brand-mark">P</span><span>PRISMA</span></a><nav class="footer-nav" aria-label="Links legais"><a href="./premium.html">Premium</a><a href="./termos.html">Termos</a><a href="./termos.html#reembolso">Reembolso</a><a href="./privacidade.html">Privacidade</a></nav><p>Um novo ecossistema para tecnologia.</p><span>© <span id="year"></span> PRISMA</span></footer>
+    <footer class="footer">
+      <a class="brand footer-brand" href="#inicio"><span class="brand-mark">P</span><span>PRISMA</span></a>
+      <nav class="footer-nav" aria-label="Links"><a href="./premium.html">Premium</a><a href="./termos.html">Termos</a><a href="./termos.html#reembolso">Reembolso</a><a href="./privacidade.html">Privacidade</a></nav>
+      <span>© <span id="year"></span> PRISMA</span>
+    </footer>
   </body>
 </html>
