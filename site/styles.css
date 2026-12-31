@@ -2,7 +2,7 @@
   color-scheme: light;
   font-family: "Segoe UI", Arial, sans-serif;
   color: #14161a;
-  background: #ffffff;
+  background: #e9eef5;
   --muted: #5b6270;
   --line: #e3e6eb;
   --surface: #f6f7f9;
@@ -12,13 +12,14 @@
 
 * { box-sizing: border-box; }
 html { min-width: 320px; }
-body { margin: 0; background: #ffffff; color: var(--text); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+body { position: relative; isolation: isolate; min-height: 100vh; margin: 0; background: #e9eef5; color: var(--text); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+body::before { position: fixed; z-index: -1; inset: 0; pointer-events: none; background: radial-gradient(circle at 12% 16%, rgba(117, 151, 190, .22), transparent 30%), radial-gradient(circle at 88% 78%, rgba(222, 177, 87, .16), transparent 28%), linear-gradient(135deg, #eef3f8 0%, #fdfdfd 48%, #e5ebf2 100%); content: ""; }
 a { color: inherit; }
 button { font: inherit; }
 [hidden] { display: none !important; }
 .tech-bg { display: none; }
 
-.topbar { display: flex; align-items: center; justify-content: space-between; width: min(1040px, calc(100% - 40px)); height: 66px; margin: 0 auto; border-bottom: 1px solid var(--line); }
+.topbar { display: flex; align-items: center; justify-content: space-between; width: min(1040px, calc(100% - 40px)); height: 66px; margin: 0 auto; border-bottom: 1px solid rgba(180, 190, 203, .7); }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; letter-spacing: .08em; }
 .brand-mark { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 8px; background: #14161a; color: #fff; font-size: 16px; font-weight: 800; }
 .brand > span:last-child { font-size: 15px; font-weight: 800; letter-spacing: .1em; }
@@ -36,14 +37,15 @@ button { font: inherit; }
 .premium-big:hover { background: #e5a621; }
 .version-note { margin: 18px 0 0; color: var(--muted); font-size: 13px; }
 
-/* Instalar pelo CMD */
-.cmd { width: min(760px, calc(100% - 40px)); margin: 0 auto; padding: 48px 0 64px; border-top: 1px solid var(--line); }
+/* Instalar pelo CMD: fica logo abaixo do botão Premium */
+.cmd { width: min(760px, 100%); margin: 26px auto 0; padding: 22px 24px 20px; border: 1px solid rgba(190, 199, 211, .78); border-radius: 14px; background: rgba(255, 255, 255, .78); box-shadow: 0 12px 32px rgba(54, 70, 91, .08); text-align: left; }
 .cmd h2 { margin: 0 0 8px; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
 .cmd-intro { margin: 0 0 18px; color: var(--muted); font-size: 15px; }
 .cmd-box { display: flex; align-items: stretch; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .cmd-box code { flex: 1; min-width: 0; color: #14161a; font-family: Consolas, "Courier New", monospace; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
 .copy-button { flex: 0 0 auto; align-self: center; min-height: 36px; padding: 0 14px; border: 1px solid #c9ced6; border-radius: 8px; background: #fff; color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
 .copy-button:hover { background: #eef0f3; }
+.cmd-how { margin: 20px 0 0; font-size: 15px; font-weight: 700; }
 .cmd-steps { margin: 18px 0 0; padding-left: 22px; color: var(--muted); font-size: 14px; line-height: 1.9; }
 .cmd-steps strong { color: var(--text); }
 
@@ -75,7 +77,7 @@ button { font: inherit; }
   .start-sub { margin-bottom: 28px; font-size: 15px; }
   .install-big { min-height: 68px; font-size: 19px; }
   .premium-big { min-height: 54px; font-size: 15px; }
-  .cmd { width: calc(100% - 32px); padding: 36px 0 48px; }
+  .cmd { width: 100%; margin-top: 22px; padding: 20px 16px 18px; }
   .cmd-box { flex-direction: column; }
   .copy-button { align-self: flex-start; }
   .footer { flex-wrap: wrap; padding: 18px 0; }
