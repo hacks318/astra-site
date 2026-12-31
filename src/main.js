@@ -14,7 +14,7 @@ const {
 } = require("./browser-policy");
 
 const settingsPath = () => path.join(app.getPath("userData"), "settings.json");
-const STORE_CATALOG_URL = "https://hacks318.github.io/astra-site/site/store/catalog.json";
+const STORE_CATALOG_URL = "https://hacks318.github.io/astra-site/store/catalog.json";
 const discoveredTVs = new Map();
 const tvSessions = new Map();
 let ollamaStartError;

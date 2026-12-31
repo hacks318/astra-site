@@ -27,7 +27,7 @@ function isStorePackageUrl(value) {
     return url.origin === "https://hacks318.github.io" &&
       !url.username &&
       !url.password &&
-      url.pathname.startsWith("/astra-site/site/store/apps/") &&
+      url.pathname.startsWith("/astra-site/store/apps/") &&
       path.extname(url.pathname) === ".prismaapp" &&
       !url.search &&
       !url.hash;

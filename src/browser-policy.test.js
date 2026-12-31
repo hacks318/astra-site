@@ -34,11 +34,11 @@ test("rejects insecure or credential-bearing web app URLs", () => {
 });
 
 test("accepts only HTTPS packages from the unlisted PRISMA store path", () => {
-  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/site/store/apps/youtube.prismaapp"), true);
+  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/store/apps/youtube.prismaapp"), true);
   assert.equal(isStorePackageUrl("https://example.com/youtube.prismaapp"), false);
-  assert.equal(isStorePackageUrl("https://user@hacks318.github.io/astra-site/site/store/apps/youtube.prismaapp"), false);
-  assert.equal(isStorePackageUrl("https://hacks318.github.io:8443/astra-site/site/store/apps/youtube.prismaapp"), false);
-  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/site/store/apps/youtube.exe"), false);
+  assert.equal(isStorePackageUrl("https://user@hacks318.github.io/astra-site/store/apps/youtube.prismaapp"), false);
+  assert.equal(isStorePackageUrl("https://hacks318.github.io:8443/astra-site/store/apps/youtube.prismaapp"), false);
+  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/store/apps/youtube.exe"), false);
 });
 
 test("validates a downloaded app package against its catalog entry", () => {
