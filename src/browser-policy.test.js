@@ -34,11 +34,12 @@ test("rejects insecure or credential-bearing web app URLs", () => {
 });
 
 test("accepts only HTTPS packages from the unlisted PRISMA store path", () => {
-  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/store/apps/youtube.prismaapp"), true);
+  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/site/store/apps/youtube.prismaapp"), true);
+  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/store/apps/youtube.prismaapp"), false);
   assert.equal(isStorePackageUrl("https://example.com/youtube.prismaapp"), false);
-  assert.equal(isStorePackageUrl("https://user@hacks318.github.io/astra-site/store/apps/youtube.prismaapp"), false);
-  assert.equal(isStorePackageUrl("https://hacks318.github.io:8443/astra-site/store/apps/youtube.prismaapp"), false);
-  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/store/apps/youtube.exe"), false);
+  assert.equal(isStorePackageUrl("https://user@hacks318.github.io/astra-site/site/store/apps/youtube.prismaapp"), false);
+  assert.equal(isStorePackageUrl("https://hacks318.github.io:8443/astra-site/site/store/apps/youtube.prismaapp"), false);
+  assert.equal(isStorePackageUrl("https://hacks318.github.io/astra-site/site/store/apps/youtube.exe"), false);
 });
 
 test("validates a downloaded app package against its catalog entry", () => {
@@ -55,9 +56,13 @@ test("validates a downloaded app package against its catalog entry", () => {
 
 test("keeps the published store catalog and app packages consistent", () => {
   const storePath = path.join(__dirname, "..", "site", "store");
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.js"), "utf8");
+  const homeSource = fs.readFileSync(path.join(__dirname, "..", "site", "index.html"), "utf8");
   const catalog = JSON.parse(fs.readFileSync(path.join(storePath, "catalog.json"), "utf8"));
   assert.equal(catalog.version, 1);
   assert.equal(catalog.apps.length, 6);
+  assert.match(mainSource, /const STORE_CATALOG_URL = "https:\/\/hacks318\.github\.io\/astra-site\/site\/store\/catalog\.json";/);
+  assert.match(homeSource, /curl -fL .*https:\/\/hacks318\.github\.io\/astra-site\/site\/downloads\/PRISMA-Setup-1\.0\.39\.exe/);
 
   for (const entry of catalog.apps) {
     assert.equal(isStorePackageUrl(entry.packageUrl), true, entry.id);

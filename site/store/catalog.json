@@ -7,7 +7,7 @@
       "category": "Vídeo",
       "description": "Vídeos, canais e transmissões ao vivo.",
       "url": "https://www.youtube.com/",
-      "packageUrl": "https://hacks318.github.io/astra-site/store/apps/youtube.prismaapp"
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/youtube.prismaapp"
     },
     {
       "id": "google-drive",
@@ -15,7 +15,7 @@
       "category": "Produtividade",
       "description": "Arquivos e documentos na nuvem.",
       "url": "https://drive.google.com/",
-      "packageUrl": "https://hacks318.github.io/astra-site/store/apps/google-drive.prismaapp"
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/google-drive.prismaapp"
     },
     {
       "id": "google-docs",
@@ -23,7 +23,7 @@
       "category": "Produtividade",
       "description": "Crie e edite documentos online.",
       "url": "https://docs.google.com/",
-      "packageUrl": "https://hacks318.github.io/astra-site/store/apps/google-docs.prismaapp"
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/google-docs.prismaapp"
     },
     {
       "id": "whatsapp-web",
@@ -31,7 +31,7 @@
       "category": "Comunicação",
       "description": "Mensagens e chamadas pelo navegador.",
       "url": "https://web.whatsapp.com/",
-      "packageUrl": "https://hacks318.github.io/astra-site/store/apps/whatsapp-web.prismaapp"
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/whatsapp-web.prismaapp"
     },
     {
       "id": "spotify",
@@ -39,7 +39,7 @@
       "category": "Música",
       "description": "Música e podcasts pela web.",
       "url": "https://open.spotify.com/",
-      "packageUrl": "https://hacks318.github.io/astra-site/store/apps/spotify.prismaapp"
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/spotify.prismaapp"
     },
     {
       "id": "notion",
@@ -47,7 +47,7 @@
       "category": "Produtividade",
       "description": "Notas, documentos e organização de projetos.",
       "url": "https://www.notion.so/",
-      "packageUrl": "https://hacks318.github.io/astra-site/store/apps/notion.prismaapp"
+      "packageUrl": "https://hacks318.github.io/astra-site/site/store/apps/notion.prismaapp"
     }
   ]
 }
