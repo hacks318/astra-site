@@ -674,19 +674,6 @@ private fun SettingsField(value: String, onChange: (String) -> Unit, label: Stri
     )
 }
 
-private fun sendEducationPrompt(
-    text: String,
-    settings: AiSettings,
-    messages: MutableList<ChatMessage>,
-    educationMode: Boolean,
-    setSending: (Boolean) -> Unit,
-    setError: (String) -> Unit,
-    scope: kotlinx.coroutines.CoroutineScope
-) {
-    if (messages.isNotEmpty()) return
-    sendMessage(text, settings, messages, educationMode, setSending, setError, scope)
-}
-
 private fun sendMessage(
     text: String,
     settings: AiSettings,

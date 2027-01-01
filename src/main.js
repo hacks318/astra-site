@@ -212,29 +212,6 @@ function parseStoreAppManifest(contents, catalogEntry) {
   return validateStoreAppManifest(manifest, catalogEntry);
 }
 
-async function readBoundedResponse(response, maxBytes) {
-  const reader = response.body?.getReader();
-  if (!reader) {
-    const contents = Buffer.from(await response.arrayBuffer());
-    if (contents.length > maxBytes) throw new Error("O pacote do app excede o tamanho permitido.");
-    return contents;
-  }
-
-  const chunks = [];
-  let totalBytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    totalBytes += value.byteLength;
-    if (totalBytes > maxBytes) {
-      await reader.cancel();
-      throw new Error("O pacote do app excede o tamanho permitido.");
-    }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks, totalBytes);
-}
-
 async function installDownloadedStoreApp(filePath, packageUrl) {
   const catalog = await loadAppStoreCatalog();
   const catalogEntry = getStorePackageEntry(catalog, packageUrl);
@@ -243,33 +220,6 @@ async function installDownloadedStoreApp(filePath, packageUrl) {
   if (stat.size > 32 * 1024) throw new Error("O pacote do app excede o tamanho permitido.");
   const contents = await fs.promises.readFile(filePath);
   const app = parseStoreAppManifest(contents, catalogEntry);
-  return saveInstalledBrowserApp(app);
-}
-
-async function downloadAndInstallStoreApp(appId) {
-  const catalog = await loadAppStoreCatalog();
-  const catalogEntry = catalog.find((entry) => entry.id === appId);
-  if (!catalogEntry) throw new Error("Este app não está disponível na Loja PRISMA.");
-
-  let response;
-  try {
-    response = await fetch(catalogEntry.packageUrl, { signal: AbortSignal.timeout(15_000) });
-  } catch (error) {
-    throw new Error(`Não foi possível baixar ${catalogEntry.name}: ${error.message}`);
-  }
-  if (!response.ok) throw new Error(`O download de ${catalogEntry.name} respondeu ${response.status}.`);
-  if (response.url !== catalogEntry.packageUrl) {
-    throw new Error("O servidor da Loja PRISMA redirecionou para um endereço não permitido.");
-  }
-  const declaredLength = Number(response.headers.get("content-length"));
-  if (declaredLength > 32 * 1024) throw new Error("O pacote do app excede o tamanho permitido.");
-  const contents = await readBoundedResponse(response, 32 * 1024);
-
-  const app = parseStoreAppManifest(contents, catalogEntry);
-  const downloadsDirectory = getBrowserDownloadsDirectory();
-  await fs.promises.mkdir(downloadsDirectory, { recursive: true });
-  const packagePath = path.join(downloadsDirectory, `${randomUUID()}-${catalogEntry.id}.prismaapp`);
-  await fs.promises.writeFile(packagePath, contents, { flag: "wx" });
   return saveInstalledBrowserApp(app);
 }
 
@@ -958,12 +908,6 @@ function clampPercent(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) throw new Error("Informe um valor entre 0 e 100.");
   return Math.max(0, Math.min(100, Math.round(number)));
-}
-
-function clamp01(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) throw new Error("Informe um valor válido.");
-  return Math.max(0, Math.min(1, number));
 }
 
 let lastCpuSample = null;

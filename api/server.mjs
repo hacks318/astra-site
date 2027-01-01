@@ -243,10 +243,6 @@ function normalizeAdminCommand(value) {
   return String(value || "").trim().replace(/\s+/g, " ");
 }
 
-function randomCommandCode() {
-  return randomBytes(3).toString("hex").toUpperCase();
-}
-
 const LICENSE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const PREMIUM_ACTIVATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 

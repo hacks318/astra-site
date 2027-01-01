@@ -58,11 +58,6 @@ async function refreshPremiumState(force = false) {
   }
 }
 
-function premiumRequiredMessage(feature) {
-  const label = appDefinitions[feature]?.title || "Este recurso";
-  return `Para usar o ${label}, você precisa pagar o Prisma OS Premium (R$ 49,90/mês). Sem assinatura ativa, o PRISMA bloqueia o app automaticamente. Já pagou? Ative sua licença em Configurações.`;
-}
-
 async function ensurePremiumAccess(appId) {
   const feature = appDefinitions[appId]?.premiumFeature;
   if (!feature) return true;

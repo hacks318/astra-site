@@ -30,10 +30,6 @@
   const SESSION_KEY = "prismaAdminToken";
   const RAW_KEY = "prismaAdminRawToken";
 
-  function setDownloadStatus(message, kind = "") {
-    downloadStatus.textContent = message || "";
-    downloadStatus.className = `premium-status${kind ? ` ${kind}` : ""}`;
-  }
   function sessionToken() {
     try { return sessionStorage.getItem(SESSION_KEY) || ""; } catch { return ""; }
   }
