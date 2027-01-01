@@ -1,8 +1,9 @@
 :root {
   color-scheme: light;
   font-family: "Segoe UI", Arial, sans-serif;
-  color: #14161a;
-  background: #eef4fc;
+  color: var(--text);
+  background: var(--page-bg);
+  --page-bg: #eef4fc;
   --muted: #5b6270;
   --line: #e3e6eb;
   --surface: #f6f7f9;
@@ -12,12 +13,11 @@
 
 * { box-sizing: border-box; }
 html { min-width: 320px; }
-body { position: relative; isolation: isolate; min-height: 100vh; margin: 0; background: #eef4fc; color: var(--text); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-body::before { position: fixed; z-index: -1; inset: 0; pointer-events: none; background: #eef4fc url("./tech-background.svg") center top / cover no-repeat; content: ""; }
+body { position: relative; isolation: isolate; min-height: 100vh; margin: 0; background: var(--page-bg); color: var(--text); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+body::before { position: fixed; z-index: -1; inset: 0; pointer-events: none; background: var(--page-bg) url("./tech-background.svg") center top / cover no-repeat; content: ""; }
 a { color: inherit; }
 button { font: inherit; }
 [hidden] { display: none !important; }
-.tech-bg { display: none; }
 
 .topbar { display: flex; align-items: center; justify-content: space-between; width: min(1040px, calc(100% - 40px)); height: 66px; margin: 0 auto; border-bottom: 1px solid rgba(180, 190, 203, .7); }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; letter-spacing: .08em; }
@@ -50,7 +50,6 @@ button { font: inherit; }
 .cmd-steps strong { color: var(--text); }
 
 /* Páginas internas (Premium, Termos, Privacidade, Admin) */
-.premium-info a { color: #14161a; }
 .eyebrow { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #9aa1ad; }
 .buy-premium-button { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 10px; padding: 0 22px; border: 0; border-radius: 10px; background: var(--premium); color: #1c1400; font-size: 13px; font-weight: 800; letter-spacing: .04em; cursor: pointer; transition: background .15s; }
@@ -62,7 +61,6 @@ button { font: inherit; }
 .nav-buy-premium:hover { background: #e5a621; }
 .premium-note { max-width: 520px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid #e7cf90; border-radius: 9px; background: #fff8e6; color: #6b4e00; font-size: 13px; line-height: 1.6; }
 .premium-note a { color: #6b4e00; text-decoration: underline; }
-.download-version { display: block; margin-top: 12px; color: var(--muted); font-size: 13px; }
 
 .footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: min(1040px, calc(100% - 40px)); min-height: 80px; margin: 0 auto; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .footer-brand .brand-mark { width: 26px; height: 26px; border-radius: 7px; font-size: 13px; }
